@@ -1,0 +1,34 @@
+{
+  "name": "bouygues",
+  "defaults": {
+    "exclude": [
+      "bouyguestelecom\\.fr/(mon-compte|panier)(/|$|\\?|#)",
+      "(mon-compte|oauth2|espace-client)\\.bouyguestelecom\\.fr"
+    ]
+  },
+  "entries": [
+    {
+      "url": "https://www.bouyguestelecom.fr/",
+      "label": "Accueil et pages transverses",
+      "exclude": [
+        "www\\.bouyguestelecom\\.fr/(telephones-mobiles|forfaits-mobiles|offres-internet|reseau|bons-plans|choisir-bouygues-telecom|guide-pratique|accessibilite[^/?#]*)(/|$|\\?|#)"
+      ]
+    },
+    { "url": "https://www.bouyguestelecom.fr/telephones-mobiles", "label": "Téléphones mobiles" },
+    { "url": "https://www.bouyguestelecom.fr/forfaits-mobiles", "label": "Forfaits mobiles" },
+    { "url": "https://www.bouyguestelecom.fr/offres-internet", "label": "Box internet" },
+    { "url": "https://www.bouyguestelecom.fr/bons-plans", "label": "Bons plans" },
+    { "url": "https://www.bouyguestelecom.fr/reseau", "label": "Réseau" },
+    { "url": "https://www.bouyguestelecom.fr/choisir-bouygues-telecom", "label": "Choisir Bouygues Telecom" },
+    { "url": "https://www.bouyguestelecom.fr/guide-pratique", "label": "Guide pratique" },
+    {
+      "url": ["https://www.bouyguestelecom.fr/accessibilite", "https://www.bouyguestelecom.fr/accessibilite-services"],
+      "label": "Accessibilité"
+    },
+    { "url": "https://www.assistance.bouyguestelecom.fr/s/", "label": "Assistance" },
+    { "url": "https://mag.bouyguestelecom.fr/", "label": "Le Mag" },
+    { "url": "https://boutiques.bouyguestelecom.fr/bouyguestelecom/fr", "label": "Boutiques physiques" },
+    { "url": "https://www.corporate.bouyguestelecom.fr/", "label": "Corporate" },
+    { "url": "https://www.innolab.bouyguestelecom.fr/", "label": "Innolab" }
+  ]
+}

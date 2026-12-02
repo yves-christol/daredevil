@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout: freezes on small screens</title>
+</head>
+<body>
+<main>
+  <h1>A script that loops forever below 330 px</h1>
+  <p>Seen on a real site: the page works on desktop and freezes on the narrowest screens.</p>
+  <script>
+    addEventListener('resize', () => {
+      if (innerWidth < 330) for (;;) {}
+    });
+  </script>
+</main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout: fails</title>
+<style>
+  body { font-family: sans-serif; margin: 0 8px; }
+  /* Fixed width: the page scrolls sideways at 320 px. */
+  .banner { width: 600px; }
+  /* Fixed height + overflow hidden: fits as designed, clipped with more spacing or larger text. */
+  .card-title { width: 280px; height: 20px; line-height: 20px; font-size: 16px; overflow: hidden; white-space: nowrap; margin: 0; }
+  /* Keyboard: a faint focus ring, a link under an overlay, a link in a faded-out slide. */
+  a:focus-visible { outline: 2px solid #111; }
+  a.faint:focus-visible { outline: 2px solid #e0e0e0; }
+  .under { position: absolute; left: 0; top: 400px; }
+  .cover { position: absolute; left: 0; top: 390px; width: 200px; height: 50px; background: #fff; z-index: 2; }
+  .faded { opacity: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Layout that breaks</h1>
+  <div class="banner">Our best offers of the month, in a banner of fixed width</div>
+  <h2 class="card-title">Offre fibre</h2>
+  <p><a href="/layout">Back</a> <a href="/layout/frozen.html">Frozen</a> <a class="faint" href="/layout#faint">Faint focus</a></p>
+  <a class="under" href="/layout#under">Under the overlay</a><div class="cover"></div>
+  <div class="faded"><a href="/layout#faded">Next slide</a></div>
+</main>
+</body>
+</html>

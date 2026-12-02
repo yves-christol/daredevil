@@ -8,6 +8,7 @@ import { multiOrigin, normalizeUrl, pathOf, scopeIndex, scopesOf, startUrlsOf } 
 import { groupId, nodeSignature } from './group.ts';
 import { levelOf, principleOf, successCriteria } from './wcag.ts';
 import { imageInventory, keyboardProbe } from './probes.ts';
+import { layoutChecks } from './layout.ts';
 import { dismissConsent } from './consent.ts';
 import { defaultUserAgent, isLoginUrl, loadAuthState, type StorageState } from './auth.ts';
 
@@ -200,6 +201,11 @@ async function scanPage(
       const prefix = `p${String(index + 1).padStart(3, '0')}-${createHash('sha1').update(url).digest('hex').slice(0, 6)}`;
       const shots = config.imageScreenshots ? { assetDir, assetPrefix: prefix } : undefined;
       result.images = await imageInventory(page, shots).catch(probeError('images'));
+    }
+    // Last: the reflow check resizes the viewport.
+    if (config.layoutChecks) {
+      const layout = await layoutChecks(page).catch(probeError('layout'));
+      if (layout) result.violations.push(...layout);
     }
     // Carry rotated session cookies over to the next pages.
     if (auth) auth.state = await context.storageState().catch(() => auth.state);

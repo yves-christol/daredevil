@@ -25,6 +25,8 @@ export interface AuditConfig {
   keepQuery: boolean;
   tags: string[];
   keyboardProbe: boolean;
+  /** Layout checks (dd-reflow, dd-text-spacing, dd-resize-text; scored). Absent in reports before scoring v3. */
+  layoutChecks?: boolean;
   /** Dismiss cookie-consent dialogs (reject / continue without accepting) before scanning. */
   dismissConsent: boolean;
   /** Extra CSS selector of a consent 'reject' control, tried before the built-in list. */
@@ -84,6 +86,10 @@ export interface KeyboardProbe {
   noVisibleFocus: { selector: string; html: string }[];
   /** Element where focus stopped moving, if any. */
   possibleTrap?: string;
+  /** Focused elements the user cannot see: off-screen, clipped away by a container, or fully covered (e.g. by a sticky header). */
+  hiddenFocus?: { selector: string; html: string; reason: string }[];
+  /** Focused elements whose indicator is hard to see: outline with contrast below 3:1, or a colour change only. */
+  weakFocus?: { selector: string; html: string; reason: string }[];
 }
 
 export interface ImageInfo {
@@ -127,6 +133,8 @@ export interface ScoreBreakdown {
   mean?: number;
   /** Site only (scoring v2+): number of lowest-scoring pages the site scores are computed from. */
   worstPages?: number;
+  /** Site only (scoring v3+): overall score without daredevil's own `dd-` rules (axe-core rules only). */
+  axeOnly?: number;
 }
 
 export interface PageScore extends ScoreBreakdown {

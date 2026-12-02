@@ -65,6 +65,21 @@ Follow-ups for phase 0:
 
 Before/after comparison keeps false positives down. About +3 s per page; `--skip-viewport`.
 
+### Phase 1 result (2026-12-02, batch `reports/_batches/bench-orange/20261202-151339`, same pages)
+
+Done: `src/layout.ts` (`dd-reflow`, `dd-text-spacing`, `dd-resize-text`, scored, scoring v3 with
+`axeOnly`), keyboard probe `hiddenFocus` / `weakFocus` (not scored), `--skip-layout`.
+
+| | Engine (strict) | Engine | + probes |
+|---|--:|--:|--:|
+| Baseline | 7 % | 14 % | 22 % |
+| Phase 1 | **16 %** | **22 %** | **31 %** |
+
+Text at 200 %: 8 % -> 69 % (13 findings); reflow 0 % -> 43 % (7); text spacing 0 % -> 33 % (3); weak
+focus 60 % -> 80 % (probes). Spot check of the new findings: clamped card headlines and
+breadcrumbs, a 990 px header at 320 px, and two pages whose scripts freeze below 330 px (reported as
+reflow failures; every layout step is now time-bounded so such a page cannot stall an audit).
+
 ## Phase 2: DOM checks (about 110 findings, +6 points)
 
 Scored:

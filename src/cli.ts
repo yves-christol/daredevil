@@ -58,6 +58,7 @@ Audit options:
   --keep-consent         Do not dismiss cookie-consent dialogs (audit them as shown)
   --consent-selector <s> CSS selector of the consent 'reject' button, if not auto-detected
   --skip-keyboard        Skip the keyboard probe
+  --skip-layout          Skip the layout checks (320 px reflow, text spacing, text at 200 %; scored)
   --skip-images          Skip the image inventory (alt texts and screenshots) for alt-text review
   --exclude <regex>      Never visit URLs matching this (case-insensitive; repeatable)
   --auth <file>          Audit logged in, with a session saved by 'daredevil login'. Logout and
@@ -157,6 +158,7 @@ const AUDIT_ARGS = {
   'same-pages': { type: 'string' },
   'skip-best-practice': { type: 'boolean' },
   'skip-keyboard': { type: 'boolean' },
+  'skip-layout': { type: 'boolean' },
   'keep-consent': { type: 'boolean' },
   'consent-selector': { type: 'string' },
   'skip-images': { type: 'boolean' },
@@ -189,6 +191,7 @@ function settingsFromArgs(v: AuditArgValues): EntrySettings {
     samePages: v['same-pages'],
     skipBestPractice: v['skip-best-practice'],
     skipKeyboard: v['skip-keyboard'],
+    skipLayout: v['skip-layout'],
     keepConsent: v['keep-consent'],
     consentSelector: v['consent-selector'],
     skipImages: v['skip-images'],

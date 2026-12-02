@@ -107,6 +107,56 @@ test('audits the /shop subtree of the fixture site', { timeout: 120_000 }, async
   }
 });
 
+test('layout checks: reflow, text spacing and text at 200 % are scored dd- rules, only where text is really lost', { timeout: 120_000 }, async () => {
+  const { url, server } = await serveFixtures();
+  try {
+    const startUrl = `${url}/layout`;
+    const config: AuditConfig = {
+      startUrl, scope: scopeFromUrl(startUrl), maxPages: 5, concurrency: 1,
+      viewport: { width: 1280, height: 800 }, waitMs: 0, timeoutMs: 15000, keepQuery: false,
+      tags: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+      keyboardProbe: true, layoutChecks: true, imageInventory: false, imageScreenshots: false, dismissConsent: false,
+    };
+    const dir = await mkdtemp(join(tmpdir(), 'dd-'));
+    const run = await runAudit(config, dir, () => {});
+    // Keyboard probe: hidden and weak focus, nothing on the clean page.
+    const kbOf = (path: string) => run.pages.find((x) => x.path === path)!.keyboard!;
+    assert.deepEqual(kbOf('/layout').hiddenFocus, []);
+    assert.deepEqual(kbOf('/layout').weakFocus, []);
+    const hidden = Object.fromEntries(kbOf('/layout/bad.html').hiddenFocus!.map((h) => [h.selector, h.reason]));
+    assert.match(hidden['main > a.under'] ?? '', /covered by `div.cover`/);
+    assert.match(hidden['main > div.faded > a'] ?? '', /opacity: 0/);
+    assert.equal(Object.keys(hidden).length, 2);
+    assert.deepEqual(kbOf('/layout/bad.html').weakFocus!.map((w) => w.selector), ['main > p > a.faint']);
+    assert.match(kbOf('/layout/bad.html').weakFocus![0].reason, /contrast 1\.\d:1/);
+    const own = (path: string) => {
+      const p = run.pages.find((x) => x.path === path)!;
+      assert.equal(p.probeErrors, undefined, `${path}: ${p.probeErrors}`);
+      return Object.fromEntries(p.violations.filter((v) => v.ruleId.startsWith('dd-')).map((v) => [v.ruleId, v]));
+    };
+    // Carousel clipping by design, visually hidden text, a wide data table and a scrolling strip: nothing to report.
+    assert.deepEqual(Object.keys(own('/layout')), []);
+    const bad = own('/layout/bad.html');
+    assert.deepEqual(Object.keys(bad).sort(), ['dd-reflow', 'dd-resize-text', 'dd-text-spacing']);
+    // Root causes only: the fixed-width banner, not its text or ancestors; the clipped title.
+    assert.deepEqual(bad['dd-reflow'].nodes.map((n) => n.selector), ['main > div.banner']);
+    assert.deepEqual(bad['dd-text-spacing'].nodes.map((n) => n.selector), ['main > h2.card-title']);
+    assert.equal(bad['dd-reflow'].level, 'AA');
+    assert.deepEqual(bad['dd-text-spacing'].wcag, ['1.4.12']);
+    // A page whose scripts freeze below 330 px: reported as a reflow failure, and the audit goes on.
+    const frozen = own('/layout/frozen.html');
+    assert.deepEqual(Object.keys(frozen), ['dd-reflow']);
+    assert.match(frozen['dd-reflow'].nodes[0].failureSummary ?? '', /stops responding/);
+
+    const report = buildReport(config, run.pages, { version: 'test', axeVersion: run.axeVersion, browser: run.browser });
+    assert.ok(report.summary.score.axeOnly! > report.summary.score.overall, 'layout rules lower the score; axe-only does not count them');
+    const plan = buildFixPlan(report);
+    assert.equal(plan.find((c) => c.id === 'layout')?.groups.length, 4, 'reflow, spacing and text size on bad.html, reflow on frozen.html');
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------------------------------ authenticated audits
 
 const baseConfig = (startUrl: string): AuditConfig => ({

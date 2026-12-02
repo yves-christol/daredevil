@@ -1666,5 +1666,61 @@
     "bad": "<video src=\"demo.mp4\" controls></video>",
     "good": "<video src=\"demo.mp4\" controls>\n  <track kind=\"captions\" src=\"demo.en.vtt\" srclang=\"en\" label=\"English\">\n</video>",
     "wcag": "1.2.2 Captions Prerecorded (A): recorded videos with sound must have synchronised captions."
+  },
+  "dd-reflow": {
+    "title": "Page too wide for a small screen",
+    "inShort": "At 320 pixels wide (a phone, or a desktop zoomed to 400 %), part of the page sticks out and the whole page scrolls sideways.",
+    "atStake": "People who zoom in to read get a layout that no longer fits: every line has to be scrolled left and right, which makes reading slow and tiring and easily loses their place. Content past the edge is often missed entirely.",
+    "affects": [
+      "Users with low vision who zoom in",
+      "Mobile users",
+      "Older users"
+    ],
+    "analogy": "A newspaper you can only read through a letterbox, sliding it sideways for every line.",
+    "fix": [
+      "Replace fixed widths (`width: 600px`) with `max-width: 100%` or relative units.",
+      "Let rows of boxes wrap (`flex-wrap: wrap`) or stack in one column on narrow screens.",
+      "Keep horizontal scrolling inside the few components that need it (data tables, carousels), with `overflow-x: auto` on their container."
+    ],
+    "bad": "<div style=\"width: 600px\">Our offers…</div>",
+    "good": "<div style=\"max-width: 100%\">Our offers…</div>",
+    "wcag": "1.4.10 Reflow (AA): content fits 320 CSS pixels wide without scrolling in two directions, except content that needs a two-dimensional layout."
+  },
+  "dd-text-spacing": {
+    "title": "Text cut off with more spacing",
+    "inShort": "When the user increases line, letter or word spacing, some text no longer fits its box and is cut off.",
+    "atStake": "People with dyslexia or low vision often apply their own spacing (browser extension or style sheet) to read more easily. If a box has a fixed height and hides what overflows, the end of the text simply disappears for them, buttons and labels included.",
+    "affects": [
+      "Users with dyslexia",
+      "Users with low vision",
+      "Users with cognitive disabilities"
+    ],
+    "analogy": "A label printed so tightly on a jar that adding any space between the letters pushes the end of the word off the jar.",
+    "fix": [
+      "Use `min-height` instead of `height` on boxes that contain text.",
+      "Avoid `overflow: hidden` on text containers, or make sure they can grow.",
+      "Test with a text-spacing bookmarklet: line height 1.5, letter spacing 0.12em, word spacing 0.16em, paragraph spacing 2em."
+    ],
+    "bad": ".card-title { height: 40px; overflow: hidden; }",
+    "good": ".card-title { min-height: 40px; }",
+    "wcag": "1.4.12 Text Spacing (AA): no content or function is lost when users increase line, paragraph, letter and word spacing."
+  },
+  "dd-resize-text": {
+    "title": "Text cut off when enlarged",
+    "inShort": "When text is made twice as large, some of it no longer fits its box and is cut off.",
+    "atStake": "Many people enlarge text to read it, with browser text zoom or their system settings. Boxes with a fixed size that hide what overflows then cut off headings, prices, buttons or labels, so information or functions are lost.",
+    "affects": [
+      "Users with low vision",
+      "Older users"
+    ],
+    "analogy": "A shop window where the price tags are cut in half as soon as you look at them through a magnifying glass.",
+    "fix": [
+      "Size text in `rem` or `em`, and size the boxes that hold text with `min-height` / `min-width` rather than fixed `height` / `width`.",
+      "Avoid `overflow: hidden` on text containers, or let them grow.",
+      "Check the page at 200 % text size (Firefox: View > Zoom > Zoom text only)."
+    ],
+    "bad": ".banner h2 { font-size: 20px; height: 24px; overflow: hidden; }",
+    "good": ".banner h2 { font-size: 1.25rem; min-height: 1.5em; }",
+    "wcag": "1.4.4 Resize Text (AA): text can be resized up to 200 % without assistive technology and without loss of content or function."
   }
 }

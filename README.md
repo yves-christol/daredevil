@@ -412,7 +412,15 @@ Rules not listed fall back to their WCAG success criterion (see `src/fixprompt.t
 
 ## Scoring model
 
-The headline score covers the **WCAG 2.0 / 2.1 / 2.2, level A and AA** rules of axe-core.
+The headline score covers the **WCAG 2.0 / 2.1 / 2.2, level A and AA** rules of axe-core, plus daredevil's own layout rules (scoring v3):
+
+| Rule | WCAG | Fails when |
+|---|---|---|
+| `dd-reflow` | 1.4.10 Reflow (AA) | at 320 × 256 CSS px the page scrolls horizontally; reported on the elements that stick out of a parent that fits (tables, `pre`/`code`, canvas, svg, video and content of horizontally scrolling or clipping containers are exempt) |
+| `dd-text-spacing` | 1.4.12 Text Spacing (AA) | with the 1.4.12 spacing applied, text is cut off by an `overflow: hidden` box that did not cut it before |
+| `dd-resize-text` | 1.4.4 Resize Text (AA) | with every font size doubled (like text-only zoom), text is cut off by a box that did not cut it before |
+
+Clipping is compared before and after on the same page, so boxes that clip by design (carousels, line clamps, visually hidden text) are not reported. `summary.score.axeOnly` is the overall score without these rules, to compare with runs before scoring v3. `--skip-layout` turns them off (about 1 s per page).
 
 ```text
 rulePenalty = weight(impact) × (1 + log2(failingNodes))     weights: critical 10, serious 5, moderate 2, minor 1
@@ -488,6 +496,7 @@ npm run -s audit -- <url> [<url>...] [options]   several URLs: one combined audi
   --keep-consent         Do not dismiss cookie-consent dialogs (audit them as shown)
   --consent-selector <s> CSS selector of the consent 'reject' button, if not auto-detected
   --skip-keyboard        Skip the keyboard probe
+  --skip-layout          Skip the layout checks (320 px reflow, text spacing, text at 200 %; scored)
   --skip-images          Skip the image inventory (alt texts and screenshots) for alt-text review
   --exclude <regex>      Never visit URLs matching this (case-insensitive; repeatable)
   --auth <file>          Audit logged in, with a session saved by 'login'

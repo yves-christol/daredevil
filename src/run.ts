@@ -29,6 +29,8 @@ export interface AuditOptions {
   samePages?: string;
   skipBestPractice: boolean;
   skipKeyboard: boolean;
+  /** Skip the layout checks (320 px reflow, text spacing, 200 % text). */
+  skipLayout: boolean;
   keepConsent: boolean;
   consentSelector?: string;
   skipImages: boolean;
@@ -54,6 +56,7 @@ export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
   keepQuery: false,
   skipBestPractice: false,
   skipKeyboard: false,
+  skipLayout: false,
   keepConsent: false,
   skipImages: false,
   exclude: [],
@@ -150,6 +153,7 @@ export async function buildAuditConfig(o: AuditOptions, log: Log): Promise<Audit
     keepQuery: o.keepQuery,
     tags: o.skipBestPractice ? WCAG_TAGS : [...WCAG_TAGS, 'best-practice'],
     keyboardProbe: !o.skipKeyboard,
+    layoutChecks: !o.skipLayout,
     dismissConsent: !o.keepConsent,
     consentSelector: o.consentSelector,
     imageInventory: !o.skipImages,

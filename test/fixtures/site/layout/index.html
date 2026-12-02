@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout: passes</title>
+<style>
+  body { font-family: sans-serif; margin: 0 1rem; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* A carousel clips by design: already clipped before any change, so never reported. */
+  .track { overflow: hidden; max-width: 18rem; }
+  .row { display: flex; width: 60rem; }
+  .row p { width: 18rem; margin: 0; }
+  /* Scrolling inside a component is allowed at 320 px. */
+  .scroller { overflow-x: auto; }
+  .scroller div { width: 50rem; }
+  .card-title { min-height: 1.25rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Layout that adapts</h1>
+  <p>Text in relative units, boxes that grow with their content.<span class="visually-hidden"> (hidden helper text that is clipped on purpose)</span></p>
+  <h2 class="card-title">Offre fibre</h2>
+  <div class="track"><div class="row"><p>Slide one</p><p>Slide two</p><p>Slide three</p></div></div>
+  <div class="scroller"><div>A wide strip that scrolls inside its own box</div></div>
+  <table><tr><th>Plan</th><th>Speed</th><th>Price</th><th>Commitment</th><th>Router</th><th>TV</th><th>Phone</th><th>Extra</th></tr>
+    <tr><td>Fibre essential</td><td>500 Mb/s</td><td>29.99 euros</td><td>12 months</td><td>Livebox</td><td>Included</td><td>Unlimited</td><td>None at all</td></tr></table>
+  <p><a href="/layout/bad.html">A layout that breaks</a></p>
+</main>
+</body>
+</html>

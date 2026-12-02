@@ -431,7 +431,12 @@ test('keyboard checks: plain-language verdicts from the probe', () => {
     page('/b', { ...ok, tabStops: 80, capped: true, tabbableElements: 200 }),
   ]);
   const by = Object.fromEntries(bad.map((c) => [c.id, c]));
-  assert.deepEqual(bad.map((c) => c.id), ['trap', 'focus', 'reach', 'skip'], 'worst first');
+  assert.deepEqual(bad.map((c) => c.id), ['trap', 'focus', 'reach', 'skip'], 'worst first; no hidden/weak verdicts without that probe data (older reports)');
+  const newer = keyboardChecks([
+    page('/a', { ...ok, hiddenFocus: [{ selector: 'ul.slides > li > a', html: '<a>', reason: 'is clipped away by a container (overflow: hidden)' }], weakFocus: [] }),
+  ]);
+  assert.deepEqual(newer.map((c) => [c.id, c.ok]), [['trap', true], ['hidden', false], ['focus', true], ['weak', true], ['reach', true], ['skip', true]]);
+  assert.equal(newer[1].elements?.length, 1);
   assert.deepEqual(by.reach.pages, ['/a'], 'a capped page is not low reach');
   assert.deepEqual(by.skip.pages, ['/a']);
   assert.equal(by.focus.elements?.length, 1);

@@ -307,6 +307,7 @@ export function renderHtml(r: Report, extras: HtmlExtras = {}): string {
     ${meter('Understandable', s.score.byPrinciple.understandable)}
     ${meter('Robust', s.score.byPrinciple.robust)}
     ${meter('Best practices', s.score.bestPractice, 'not in overall')}
+    ${s.score.axeOnly !== undefined && s.score.axeOnly !== s.score.overall ? meter('axe-core rules only', s.score.axeOnly, 'without layout rules') : ''}
   </div>
 </section>
 

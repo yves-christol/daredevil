@@ -78,6 +78,7 @@ const SETTING_KINDS: Record<keyof AuditSettings, Kind> = {
   samePages: 'string',
   skipBestPractice: 'boolean',
   skipKeyboard: 'boolean',
+  skipLayout: 'boolean',
   keepConsent: 'boolean',
   consentSelector: 'string',
   skipImages: 'boolean',

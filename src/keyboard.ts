@@ -8,7 +8,7 @@ import { MAX_TABS } from './probes.ts';
  * Thresholds match the fix prompt's keyboard signals (src/fixprompt.ts).
  */
 
-export type KbCheckId = 'reach' | 'skip' | 'focus' | 'trap';
+export type KbCheckId = 'reach' | 'skip' | 'focus' | 'hidden' | 'weak' | 'trap';
 
 export interface KbCheck {
   id: KbCheckId;
@@ -116,5 +116,46 @@ export function keyboardChecks(pages: PageResult[]): KbCheck[] {
     pages: traps.map((p) => `${p.path} (${p.keyboard!.possibleTrap})`),
   };
 
-  return [trap, focus, reach, skip];
+  // Probe data from before these checks existed (older reports) has no hiddenFocus / weakFocus: no verdict then.
+  const extra: KbCheck[] = [];
+  const withHidden = kb.filter((p) => p.keyboard!.hiddenFocus);
+  if (withHidden.length) {
+    const hf = withHidden.filter((p) => p.keyboard!.hiddenFocus!.length);
+    const count = hf.reduce((a, p) => a + p.keyboard!.hiddenFocus!.length, 0);
+    extra.push({
+      id: 'hidden',
+      question: 'Is the focused element always on screen?',
+      ok: count === 0,
+      finding: count
+        ? `${plural(count, 'element')} on ${plural(hf.length, 'page')} received focus while invisible: off-screen, clipped by a container or covered by another element.`
+        : 'Every element reached by Tab was visible when it had the focus.',
+      why: 'Keyboard users follow the focus with their eyes. When it lands on something they cannot see (a closed menu, a carousel slide out of view, a link under a sticky header), they lose track of where they are and may activate it without knowing.',
+      todo: count
+        ? 'Remove hidden content from the Tab order: `display: none` or `visibility: hidden` on closed menus and off-screen slides, or the `inert` attribute. For sticky headers or footers, add `scroll-padding-top` (or `-bottom`) equal to their height so focused elements are scrolled clear of them. Check: press Tab and watch each element listed below.'
+        : '',
+      pages: hf.map((p) => p.path),
+      elements: hf.flatMap((p) => p.keyboard!.hiddenFocus!.map((e) => ({ page: p.path, selector: e.selector, html: e.html }))),
+    });
+  }
+  const withWeak = kb.filter((p) => p.keyboard!.weakFocus);
+  if (withWeak.length) {
+    const wf = withWeak.filter((p) => p.keyboard!.weakFocus!.length);
+    const count = wf.reduce((a, p) => a + p.keyboard!.weakFocus!.length, 0);
+    extra.push({
+      id: 'weak',
+      question: 'Is the focus indicator easy to see?',
+      ok: count === 0,
+      finding: count
+        ? `${plural(count, 'element')} on ${plural(wf.length, 'page')} showed focus with an indicator that is hard to see (low-contrast outline, or a change of text colour only).`
+        : 'Focus indicators that could be measured had enough contrast.',
+      why: 'A faint outline or a slight colour change is easy to miss, especially for people with low vision or colour blindness. The focus indicator needs at least 3:1 contrast against what surrounds it, and should not rely on colour alone.',
+      todo: count
+        ? 'Use a focus style that stands out on every background: e.g. `:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }`, or a two-colour ring (dark outline plus light shadow) on mixed backgrounds. Check the elements listed below.'
+        : '',
+      pages: wf.map((p) => p.path),
+      elements: wf.flatMap((p) => p.keyboard!.weakFocus!.map((e) => ({ page: p.path, selector: e.selector, html: e.html }))),
+    });
+  }
+  const [hidden, weak] = [extra.find((c) => c.id === 'hidden'), extra.find((c) => c.id === 'weak')];
+  return [trap, ...(hidden ? [hidden] : []), focus, ...(weak ? [weak] : []), reach, skip];
 }

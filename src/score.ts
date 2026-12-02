@@ -19,8 +19,11 @@ import { isScored } from './wcag.ts';
  *   describes the experience where it is worst, does not depend on how many easy pages
  *   were found, and the 5-page floor keeps small crawls from resting on a single page.
  *   The same tail rule applies to every sub-score; the plain mean is kept as `mean`.
+ * - v3: daredevil's own scored rules (`dd-` prefix: reflow, text spacing, text at 200 %) count
+ *   like axe rules. `axeOnly` is the overall score without them, so a v3 run can be compared with
+ *   earlier runs (and other axe-based tools) during the transition.
  */
-export const SCORING_VERSION = '2.0.0';
+export const SCORING_VERSION = '3.0.0';
 export const WORST_SHARE = 0.1;
 export const WORST_MIN_PAGES = 5;
 export const IMPACT_WEIGHT: Record<Impact, number> = { critical: 10, serious: 5, moderate: 2, minor: 1 };
@@ -103,8 +106,12 @@ export function scoreSite(pages: PageResult[], excludeGroup?: string): ScoreBrea
     bestPractice: worst((s) => s.bestPractice),
     mean: scores.length === 0 ? 0 : round(scores.reduce((a, s) => a + s.overall, 0) / scores.length),
     worstPages: worstPageCount(scores.length),
+    axeOnly: round(worstMean(ok.map((p) => scorePage({ ...p, violations: p.violations.filter((v) => !isOwnRule(v.ruleId)) }, excludeGroup).overall))),
   };
 }
+
+/** daredevil's own rules (not axe-core). */
+export const isOwnRule = (ruleId: string) => ruleId.startsWith('dd-');
 
 /** Unrounded site score, used for gain estimates. */
 export function rawSiteOverall(pages: PageResult[], excludeGroup?: string): number {

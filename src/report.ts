@@ -73,6 +73,9 @@ export function diffReports(a: Report, b: Report): ReportDiff {
   if ((a.config.dismissConsent ?? false) !== (b.config.dismissConsent ?? false)) {
     warnings.push(`cookie-consent handling differs (dismissed: ${a.config.dismissConsent ?? false} → ${b.config.dismissConsent ?? false}): the dialog changes what is tested`);
   }
+  if (!!a.config.layoutChecks !== !!b.config.layoutChecks) {
+    warnings.push(`layout checks differ (${a.config.layoutChecks ? 'on' : 'off'} → ${b.config.layoutChecks ? 'on' : 'off'}): reflow, text spacing and text-size rules are scored only when on`);
+  }
   if (!!a.config.auth !== !!b.config.auth) {
     warnings.push(`login state differs (${a.config.auth ? 'logged in' : 'logged out'} → ${b.config.auth ? 'logged in' : 'logged out'}): different pages and content are tested`);
   }
@@ -176,6 +179,9 @@ export function reportMarkdown(r: Report, diff?: ReportDiff): string {
   out.push(`| Best practices (not in overall) | ${s.score.bestPractice} |`, '');
   if (s.score.worstPages !== undefined && s.score.mean !== undefined) {
     out.push(`Scores are the mean of the ${s.score.worstPages} lowest-scoring of ${s.pagesScanned} pages (mean over all pages: ${s.score.mean}).`, '');
+  }
+  if (s.score.axeOnly !== undefined && s.score.axeOnly !== s.score.overall) {
+    out.push(`Without daredevil's layout rules (reflow, text spacing, text at 200 %), axe-core rules only: ${s.score.axeOnly}. Compare with runs before scoring v3 on this figure.`, '');
   }
   out.push(
     `Violations: **${s.violations.nodes} nodes in ${s.violations.groups} root-cause groups** ` +

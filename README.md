@@ -464,6 +464,12 @@ The precise selector patterns of each group are kept in `patterns`, so the fixer
 - **Between sites:** use the same options for each (`--max-pages`, viewport), then compare `summary.score`. Comparing the same section type (e.g. `/shop` against `/shop`) is fairer than comparing whole sites. A batch does this for you: one list, the same options for every entry, one page.
 - **A batch after a fix:** re-run the same list (same batch name) with `--same-pages-from latest`; the global page then shows each audit's change since the previous batch, and whether the comparison is strict.
 - **Determinism:** pages load with reduced motion, a fixed viewport, `networkidle` plus `--wait-ms` of settle time, and a fresh browser context per page. Highly dynamic pages (A/B tests, rotating banners) can still vary slightly between runs.
+- **Against a manual audit (bench):** import the audit's tracking workbook as a reference, audit its public pages, and measure which share of the manual findings daredevil reports, per finding family and at three levels (engine, + probes and needs-review, + agent review). See [`docs/bench.md`](docs/bench.md) for the first assessment and [`docs/coverage-plan.md`](docs/coverage-plan.md) for the plan it measures:
+  ```bash
+  npm run -s bench -- import docs/<audit>.xlsx --name orange      # -> bench/orange.json
+  npm run -s bench -- list bench/orange.json | npm run -s batch -- -
+  npm run -s bench -- score bench/orange.json latest              # -> bench.md / bench.json in the batch folder
+  ```
 - **Cookie-consent dialogs** are dismissed before scanning, the way a privacy-minded user would: "reject" or "continue without accepting", never "accept". Known consent tools (Didomi, OneTrust, Cookiebot, Axeptio, tarteaucitron, Usercentrics…) are detected, with a text-based fallback in French and English. Without this, the dialog covers the page: the keyboard probe gets stuck in it and screenshots show it. Use `--consent-selector` when a dialog isn't recognised, and `--keep-consent` to audit the dialog itself. Runs with different consent handling are flagged as not comparable.
 
 ## CLI reference
@@ -507,6 +513,9 @@ npm run -s batch -- <list.txt|list.json|-> [options]  one audit per entry, plus 
 npm run -s diff -- <before/report.json> <after/report.json>
 npm run -s render -- <reportDir>     rebuild report.md / report.html with the agent's files
 npm run -s render-batch -- <batchDir> rebuild index.html / index.md with the agent's summary.md
+npm run -s bench -- import <file.xlsx> [--name <n>] [--out <reference.json>]
+npm run -s bench -- list <reference.json>              batch (JSON, stdout) of the reachable pages
+npm run -s bench -- score <reference.json> <batchDir|latest>  recall of the manual findings
 ```
 
 **User agent.** Many sites reject headless browsers (W3C returns HTTP 403). By default daredevil sends the regular Chrome user agent plus a `daredevil-a11y/0.1` token, so it stays identifiable in server logs. Audit only sites you are allowed to crawl, and keep `--concurrency` low on production sites.

@@ -12,6 +12,7 @@ runs the CLI and adds AI-assisted review, a human summary and a fix handoff.
 - `npm run -s login -- <url>`: headed browser, the user logs in by hand, saves the Playwright storage state to `.auth/<host>.json` (0600, git-ignored)
 - `npm run -s diff -- before.json after.json`
 - `npm run -s render -- <reportDir>`: rebuilds `report.md` / `report.html` / `fix-prompt.md`, including the agent's files if present
+- `npm run -s bench -- import <audit.xlsx> --name <n>` / `list bench/<n>.json` (pipe into `batch -`) / `score bench/<n>.json latest`: measures which share of a manual audit's findings daredevil reports (`docs/coverage-plan.md`, phase 0); writes `bench.md` / `bench.json` in the batch folder
 - `npm test` (unit tests + an e2e test against `test/fixtures/site`), `npm run typecheck`
 
 ## Layout
@@ -29,6 +30,7 @@ runs the CLI and adds AI-assisted review, a human summary and a fix handoff.
 - `src/htmlkit.ts`: shared by both pages: escaping, score bands, ring/meter/badges, agent-markdown subset, page shell, base CSS (design tokens)
 - `src/batchhtml.ts`: batch page (`index.html`, sortable table, worst first, no combined score) and `index.md`
 - `src/html.ts`: self-contained HTML report (escapes all site-derived content; must itself stay accessible)
+- `src/bench.ts`: bench against a manual audit: xlsx import (system `unzip`, no dependency), finding families F01-F57 (classification patterns, tier, estimate), page reachability, rule -> family table (`RULE_FAMILIES`: add every new `dd-` rule there), scoring per family and level. `bench/<name>.json`: the reference (no owner names, comments or ticket links)
 - `src/explain.ts` + `assets/explanations.json`: plain-language "for dummies" explanation per axe rule (what is at stake, who is affected, fix, before/after), written by the daredevil agent; shown behind a "?" button on each defect in `report.html`. A unit test requires an entry for every in-scope axe rule, so an axe-core upgrade that adds rules means adding entries
 - `src/auth.ts`: session capture (`login`), session loading, login-page and logout-link detection
 - `src/consent.ts`: cookie-dialog dismissal ("reject", never "accept")

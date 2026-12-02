@@ -1,5 +1,5 @@
 #!/usr/bin/env -S npx tsx
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
@@ -19,6 +19,7 @@ import {
   withScheme,
   writeFixPrompt,
 } from './run.ts';
+import { benchBatch, benchMarkdown, benchPages, buildReference, defaultReferenceName, readXlsx, resolveBatchDir, scoreBench, writeBench, type Reference } from './bench.ts';
 import { applySamePagesFrom, batchName, parseBatchFile, preflight, renderBatch, resolveEntries, runBatch, type EntrySettings } from './batch.ts';
 
 const USAGE = `daredevil — accessibility audit (axe-core + Playwright)
@@ -36,6 +37,13 @@ Usage:
   daredevil diff <before.json> <after.json>
   daredevil render <reportDir>        Rebuild report.md / report.html / fix-prompt.md, including the
                                       agent's summary.md, assisted.json and handoff.md if present
+  daredevil bench import <file.xlsx> [--name <n>] [--out <reference.json>]
+                                      Manual-audit workbook -> bench reference (default bench/<n>.json)
+  daredevil bench list <reference.json>
+                                      Print a batch (JSON, one page per entry) of the reachable pages
+  daredevil bench score <reference.json> <batchDir | batch-name dir | latest>
+                                      Recall of the manual findings per family; writes bench.json and
+                                      bench.md in the batch folder (docs/coverage-plan.md, phase 0)
 
 Audit options:
   --max-pages <n>        Max pages to scan (default 25; in total, with several URLs)
@@ -132,6 +140,7 @@ async function main() {
   if (cmd === 'diff') return diff(rest);
   if (cmd === 'render') return render(rest);
   if (cmd === 'render-batch') return renderBatchCmd(rest);
+  if (cmd === 'bench') return bench(rest);
   process.stdout.write(USAGE);
   process.exit(cmd ? 1 : 0);
 }
@@ -332,6 +341,44 @@ async function readStdin(): Promise<string> {
 async function renderBatchCmd(argv: string[]) {
   if (!argv[0]) throw new Error('usage: daredevil render-batch <batchDir containing batch.json>');
   console.log(await renderBatch(argv[0]));
+}
+
+async function bench(argv: string[]) {
+  const [sub, ...args] = argv;
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { name: { type: 'string' }, out: { type: 'string' } } });
+  const loadRef = async (file?: string): Promise<Reference> => {
+    if (!file) throw new Error(`usage: daredevil bench ${sub} <reference.json>${sub === 'score' ? ' <batchDir | latest>' : ''}`);
+    return JSON.parse(await readFile(file, 'utf8')) as Reference;
+  };
+  if (sub === 'import') {
+    const xlsx = positionals[0];
+    if (!xlsx || !existsSync(xlsx)) throw new Error('usage: daredevil bench import <file.xlsx> [--name <n>] [--out <reference.json>]');
+    const name = values.name ?? defaultReferenceName(xlsx).toLowerCase();
+    const { reference, unclassified } = buildReference(readXlsx(xlsx), name, basename(xlsx));
+    const out = values.out ?? join('bench', `${name}.json`);
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, JSON.stringify(reference, null, 2) + '\n');
+    const findings = reference.pages.reduce((n, p) => n + p.findings.length, 0);
+    console.error(`${out}: ${findings} findings on ${reference.pages.length} pages, ${benchPages(reference).length} reachable pages with a URL`);
+    for (const u of unclassified) console.error(`  unclassified: ${u.id}: ${u.test} / ${u.summary}`);
+    return;
+  }
+  if (sub === 'list') {
+    const { batch, skipped } = benchBatch(await loadRef(positionals[0]));
+    for (const p of skipped) console.error(`left out: ${p.id} ${p.name}: ${p.reason}`);
+    return void console.log(JSON.stringify(batch, null, 2));
+  }
+  if (sub === 'score') {
+    const ref = await loadRef(positionals[0]);
+    if (!positionals[1]) throw new Error('usage: daredevil bench score <reference.json> <batchDir | batch-name dir | latest>');
+    const dir = await resolveBatchDir(positionals[1], ref);
+    const result = await scoreBench(ref, dir);
+    const files = await writeBench(result, dir);
+    process.stdout.write(benchMarkdown(result));
+    console.error(`written: ${files.md}, ${files.json}`);
+    return;
+  }
+  throw new Error('usage: daredevil bench import | list | score (see daredevil --help)');
 }
 
 main().catch((e) => {

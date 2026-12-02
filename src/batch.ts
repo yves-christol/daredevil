@@ -5,7 +5,9 @@ import type { Impact, IssueGroup, Report, ScoreBreakdown } from './types.ts';
 import { diffReports } from './report.ts';
 import { scopeFromUrl } from './crawl.ts';
 import { SCORING_VERSION } from './score.ts';
-import { batchMarkdown, renderBatchHtml } from './batchhtml.ts';
+import { batchMarkdown, renderBatchHtml, type EntryJudged } from './batchhtml.ts';
+import { judgeFor, judgedScore, loadQualification } from './judge/score.ts';
+import type { JudgeReport } from './judge/judge.ts';
 import {
   DEFAULT_AUDIT_SETTINGS,
   VERSION,
@@ -616,8 +618,31 @@ export async function writeBatchFiles(batchDir: string, batch: BatchReport): Pro
   await writeFile(join(batchDir, 'batch.json'), JSON.stringify(batch, null, 2));
   // Entries the agent reviewed: their report folder has its summary.md.
   const reviewed = new Set(batch.entries.flatMap((e, i) => (e.reportDir && existsSync(join(batchDir, e.reportDir, 'summary.md')) ? [i] : [])));
-  await writeFile(join(batchDir, 'index.html'), renderBatchHtml(batch, { summaryMd, reviewed }));
-  await writeFile(join(batchDir, 'index.md'), batchMarkdown(batch, reviewed));
+  const judged = await entriesJudged(batchDir, batch);
+  await writeFile(join(batchDir, 'index.html'), renderBatchHtml(batch, { summaryMd, reviewed, judged }));
+  await writeFile(join(batchDir, 'index.md'), batchMarkdown(batch, reviewed, judged));
+}
+
+/** Judged scores of the entries whose report folder has a judge.json made for that report. */
+async function entriesJudged(batchDir: string, batch: BatchReport): Promise<Map<number, EntryJudged>> {
+  const out = new Map<number, EntryJudged>();
+  const qualification = loadQualification();
+  for (const [i, e] of batch.entries.entries()) {
+    if (!e.reportDir || e.status !== 'ok') continue;
+    const jf = join(batchDir, e.reportDir, 'judge.json');
+    const rf = join(batchDir, e.reportDir, 'report.json');
+    if (!existsSync(jf) || !existsSync(rf)) continue;
+    try {
+      const report: Report = JSON.parse(await readFile(rf, 'utf8'));
+      const j = judgeFor(report, JSON.parse(await readFile(jf, 'utf8')) as JudgeReport);
+      if (!j) continue;
+      const s = judgedScore(j, report.summary.score.overall, qualification);
+      out.set(i, { score: s.qualified.score, provisional: s.provisional.score, index: s.index });
+    } catch {
+      /* unreadable: no judged score for this entry */
+    }
+  }
+  return out;
 }
 
 /** Rebuild index.html / index.md from batch.json. */

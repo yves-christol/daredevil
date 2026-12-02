@@ -118,3 +118,34 @@ test('agreement: only items judged in every run count; unjudged ones are left ou
   const r = agreementOf([run([['a', 'pass'], ['b', 'fail'], ['c', 'fail']]), run([['a', 'pass'], ['b', 'pass'], ['c', 'fail']], ['c'])]);
   assert.deepEqual(r, [{ check: 'link-text', items: 2, agreed: 1, agreement: 0.5 }]);
 });
+
+test('judged score: pass rate per check with impact-weighted fails, provisional until a check qualifies', async () => {
+  const { judgedScore, judgedFindings, qualifiedChecks, judgeFor, judgeDiffWarnings, MIN_ITEMS } = await import('../src/judge/score.ts');
+  const v = (id: string, check: string, verdict: string, extra: Record<string, unknown> = {}) => ({ id, check, page: '/', selector: id, verdict, problem: verdict === 'fail' ? 'unclear' : 'none', impact: 'serious', confidence: 'high', rationale: 'r', fix: 'f', ...extra });
+  const items = [
+    ...Array.from({ length: 8 }, (_, i) => v(`l${i}`, 'link-text', 'pass')),
+    v('l8', 'link-text', 'fail'), v('l9', 'link-text', 'fail', { impact: 'moderate' }),
+    v('l10', 'link-text', 'fail', { confidence: 'low' }), v('l11', 'link-text', 'unsure'), v('l12', 'link-text', 'pass', { unjudged: 'x' }),
+    v('t', 'page-title', 'fail'),
+  ];
+  const j = { reportGeneratedAt: 'g', model: 'm', effort: 'medium', screenshots: true, rubrics: { 'link-text': 1, 'page-title': 1 }, pages: [{ path: '/', url: 'u', items }] } as never;
+  const none = judgedScore(j, 50, []);
+  // links: 8 passes / (8 + 1 serious + 0.4 moderate) = 85.1; title: 0 / (0 + 1) = 0; page = mean 42.6
+  assert.equal(none.provisional.pages[0].byCheck['link-text']?.score, 85.1);
+  assert.equal(none.provisional.score, 42.6);
+  assert.equal(none.qualified.score, undefined);
+  assert.equal(none.index, undefined, 'no index before a check qualifies');
+
+  const q = [{ check: 'link-text', qualified: true, rubricVersion: 1 }, { check: 'page-title', qualified: true, rubricVersion: 2 }] as never;
+  assert.deepEqual(qualifiedChecks(q, { 'link-text': 1, 'page-title': 1 }), ['link-text'], 'qualification is per rubric version');
+  const s = judgedScore(j, 50, q);
+  assert.equal(s.qualified.score, 85.1);
+  assert.equal(s.index, Math.round((0.6 * 50 + 0.4 * 85.1) * 10) / 10);
+
+  const few = { ...(j as object), pages: [{ path: '/', url: 'u', items: items.slice(0, MIN_ITEMS - 1) }] } as never;
+  assert.equal(judgedScore(few, 50, q).qualified.score, undefined, 'too few counted items: no judged score');
+
+  assert.deepEqual(judgedFindings(j).map((f) => [f.wcag?.[0], f.category]), [['2.4.4', 'wording'], ['2.4.4', 'wording'], ['2.4.2', 'wording']]);
+  assert.equal(judgeFor({ generatedAt: 'other' } as never, j), undefined, 'a judge.json of another run is ignored');
+  assert.deepEqual(judgeDiffWarnings(j, { ...(j as object), effort: 'high', rubrics: { 'link-text': 2 } } as never).length, 3);
+});

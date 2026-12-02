@@ -8,6 +8,8 @@ import type { FixCategory } from './fixprompt.ts';
 import { explanationFor } from './explain.ts';
 import { scopesLabel } from './crawl.ts';
 import { keyboardChecks, lowReach } from './keyboard.ts';
+import type { JudgeReport } from './judge/judge.ts';
+import { MIN_ITEMS, type JudgedScore, type Qualification } from './judge/score.ts';
 
 export interface HtmlExtras {
   diff?: ReportDiff;
@@ -16,6 +18,8 @@ export interface HtmlExtras {
   hasHandoff?: boolean;
   /** AI-ready fix prompt (fix-prompt.md) and the category plan it was built from. */
   fixPrompt?: { markdown: string; plan: FixCategory[] };
+  /** Judged review (judge.json) of this report, its scores, and the calibration status of each check. */
+  judge?: { report: JudgeReport; score: JudgedScore; qualification: Qualification[] };
 }
 
 const assetHref = (p: string): string => (/^assets\/[\w.-]+$/.test(p) ? esc(p) : '');
@@ -177,6 +181,54 @@ function assistedSection(findings: AssistedFinding[]): string {
 </section>`;
 }
 
+const CHECK_LABEL: Record<string, string> = { 'link-text': 'Link texts', 'alt-text': 'Image alt texts', 'page-title': 'Page titles' };
+const MAX_JUDGED_CARDS = 60;
+
+function judgedSection(x: NonNullable<HtmlExtras['judge']>): string {
+  const { report: j, score, qualification } = x;
+  const order: Record<string, number> = { critical: 0, serious: 1, moderate: 2, minor: 3 };
+  const conf: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const fails = j.pages
+    .flatMap((p) => p.items.filter((v) => v.verdict === 'fail' && !v.unjudged))
+    .sort((a, b) => (order[a.impact] ?? 2) - (order[b.impact] ?? 2) || (conf[a.confidence] ?? 1) - (conf[b.confidence] ?? 1) || a.page.localeCompare(b.page));
+  const counted: string[] = score.qualified.checks;
+  const status = counted.length
+    ? `Counted in the judged score and the index: ${counted.map((c) => esc(CHECK_LABEL[c] ?? c)).join(', ')}. The other checks are shown but not counted until they pass calibration.`
+    : '<strong>Provisional: not part of any score yet.</strong> No check has passed calibration (agreement and precision measured on the bench), so the judged score is shown for information only and the index is not computed.';
+  const rows = Object.entries(j.rubrics).map(([check, version]) => {
+    const items = j.pages.flatMap((p) => p.items.filter((v) => v.check === check));
+    const judged = items.filter((v) => !v.unjudged);
+    const q = qualification.find((y) => y.check === check);
+    const byCheck = score.provisional.pages.map((p) => (p.byCheck as Record<string, { pass: number; fail: number } | undefined>)[check]).filter((c): c is { pass: number; fail: number } => !!c);
+    const pass = byCheck.reduce((a, c) => a + c.pass, 0);
+    const fail = byCheck.reduce((a, c) => a + c.fail, 0);
+    return `<tr><th scope="row">${esc(CHECK_LABEL[check] ?? check)} <span class="muted small">rubric v${version}</span></th>
+    <td class="num">${judged.length}${items.length > judged.length ? `<br><span class="muted small">${items.length - judged.length} not judged</span>` : ''}</td>
+    <td class="num">${fail}</td><td class="num">${judged.filter((v) => v.verdict === 'unsure').length}</td>
+    <td class="num">${pass + fail ? Math.round((100 * pass) / (pass + fail)) + ' %' : '–'}</td>
+    <td>${counted.includes(check) ? '<span class="ok-icon" aria-hidden="true">✓</span> Counted' : `<span class="muted">Not yet${q ? ` · agreement ${q.agreement ?? '–'}, precision ${q.precision ?? 'not measured'}` : ''}</span>`}</td></tr>`;
+  });
+  const cards = fails.slice(0, MAX_JUDGED_CARDS).map(
+    (v) => `<li class="card finding">
+    <div class="finding-head">${impactBadge(v.impact)} <span class="badge conf-${esc(v.confidence)}"><span class="icon" aria-hidden="true">${CONF_ICON[v.confidence] ?? '~'}</span>${esc(v.confidence)} confidence</span> <span class="muted">${esc(CHECK_LABEL[v.check] ?? v.check)} · ${esc(v.problem)}</span></div>
+    <p class="where"><code>${esc(v.page)}</code> <code class="sel">${esc(v.selector)}</code></p>
+    <p><strong>Why.</strong> ${esc(v.rationale)}</p>
+    ${v.fix ? `<p><strong>Fix.</strong> ${esc(v.fix)}</p>` : ''}
+  </li>`,
+  );
+  return `<section id="judged" aria-labelledby="judged-h">
+  <h2 id="judged-h">Judged review <span class="count">${fails.length}</span></h2>
+  <p class="lede">Verdicts by ${esc(j.model)} on every link text, image alt text and page title, judged against versioned rubrics the way a human auditor would (effort ${esc(j.effort)}${j.screenshots ? ', images seen as crops' : ', images judged from text only'}). ${status}</p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Judged checks, scrollable"><table>
+    <thead><tr><th scope="col">Check</th><th scope="col" class="num">Judged</th><th scope="col" class="num">Fails</th><th scope="col" class="num">Unsure</th><th scope="col" class="num">Pass rate</th><th scope="col">In the score</th></tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table></div>
+  <p class="muted small">Low-confidence fails and unsure verdicts are never counted (they stay in <code>judge.md</code>). A page needs at least ${MIN_ITEMS} counted verdicts to get a judged score.</p>
+  ${cards.length ? `<ul class="cards">${cards.join('')}</ul>` : '<p>No fail verdict.</p>'}
+  ${fails.length > MAX_JUDGED_CARDS ? `<p class="muted">${fails.length - MAX_JUDGED_CARDS} more in <code>judge.md</code>.</p>` : ''}
+</section>`;
+}
+
 function fixPromptSection(fp: { markdown: string; plan: FixCategory[] }, hasHandoff: boolean): string {
   return `<section id="fix-prompt" aria-labelledby="fix-prompt-h">
   <h2 id="fix-prompt-h">Fix prompt for an AI agent</h2>
@@ -252,6 +304,7 @@ export function renderHtml(r: Report, extras: HtmlExtras = {}): string {
     extras.diff && ['change', 'Change'],
     ['issues', 'Issues'],
     findings.length && ['assisted', 'AI findings'],
+    extras.judge && ['judged', 'Judged review'],
     extras.fixPrompt && ['fix-prompt', 'Fix prompt'],
     r.needsReview.length && ['review', 'Needs review'],
     kb.length && ['keyboard', 'Keyboard'],
@@ -308,6 +361,8 @@ export function renderHtml(r: Report, extras: HtmlExtras = {}): string {
     ${meter('Robust', s.score.byPrinciple.robust)}
     ${meter('Best practices', s.score.bestPractice, 'not in overall')}
     ${s.score.axeOnly !== undefined && s.score.axeOnly !== s.score.overall ? meter('axe-core rules only', s.score.axeOnly, 'without layout rules') : ''}
+    ${extras.judge?.score.index !== undefined ? meter('Index', extras.judge.score.index, '60 % automated, 40 % judged') : ''}
+    ${extras.judge?.score.qualified.score !== undefined ? meter('Judged review', extras.judge.score.qualified.score, 'qualified checks') : extras.judge?.score.provisional.score !== undefined ? meter('Judged review', extras.judge.score.provisional.score, 'provisional, not in any score') : ''}
   </div>
 </section>
 
@@ -332,6 +387,8 @@ ${extras.diff ? diffSection(extras.diff) : ''}
 </section>
 
 ${findings.length ? assistedSection(findings) : ''}
+
+${extras.judge ? judgedSection(extras.judge) : ''}
 
 ${extras.fixPrompt ? fixPromptSection(extras.fixPrompt, !!extras.hasHandoff) : ''}
 
@@ -505,7 +562,7 @@ dialog.explain::backdrop { background: rgb(0 0 0 / .65); }
 .kb-legend dt { font-weight: 600; }
 .kb-legend dd { margin: 0; color: var(--muted); max-width: 70ch; }
 @media (max-width: 640px) { .kb-legend { grid-template-columns: 1fr; } .kb-legend dd { margin-bottom: .4rem; } }
-.cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .8rem; }
+.cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: .8rem; }
 .finding p { margin: .45rem 0; }
 .finding-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: 14px; }
 .where { display: flex; gap: .35rem; flex-wrap: wrap; }

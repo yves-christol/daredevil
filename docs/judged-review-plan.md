@@ -165,6 +165,24 @@ from the spot check; rubric v2 for the unstable cases (share links, image links 
 that do not show the surrounding card); consider counting only `high` confidence fails, or fails
 stable over 2 runs, in the judged score (J1).
 
+## 5c. J1 (2026-12-02): judged score and index, built
+
+- `src/judge/score.ts` (`JUDGED_SCORING_VERSION` 1.0.0): per page and check, `100 x passes /
+  (passes + sum of fail weights)` with fail weight = impact weight / 5 (serious 1, critical 2,
+  moderate 0.4, minor 0.2); unsure, unjudged and low-confidence fails are left out; a page needs
+  5 counted verdicts; site = mean of the worst pages; index = 0.6 x automated + 0.4 x judged.
+- Two variants: **qualified** (only the checks marked qualified for their rubric version in
+  `assets/judge-qualification.json`; used by the index) and **provisional** (all checks; shown,
+  labelled, never used by the index). Today no check is qualified (precision not measured), so
+  reports show "Judged review: provisional" and no index.
+- `report.html`: "Judged review" section (per-check table with calibration status, fail cards with
+  why and fix), meters "Judged review" and "Index" in the score area; `report.md` section; judged
+  fails (high / medium confidence) go into the fix prompt as findings.
+- Batch page: sortable "Judged" and "Index" columns, a line under each dial; `index.md` columns.
+- A judge.json counts only for the report it was made for (same `generatedAt`).
+- To qualify a check: fill the spot check, run `judge precision`, then set `qualified: true` (with
+  `precision` and `agreement`) for that check and rubric version in `judge-qualification.json`.
+
 ## 6. Cost
 
 Measured in J0 (News - Sports, 116 items: 100 links, 15 images, 1 title, effort `medium`): about

@@ -1,0 +1,8 @@
+{
+  "note": "Checks that count in the judged score (docs/judged-review-plan.md, section 4): agreement >= 0.9 over 3 uncached runs and precision >= 0.8 from a human spot check, for this rubric version. Update after each calibration.",
+  "checks": [
+    { "check": "link-text", "qualified": false, "rubricVersion": 1, "agreement": 0.96, "note": "2026-12-02 bench: agreement passes; precision pending (judge-spotcheck.csv)" },
+    { "check": "alt-text", "qualified": false, "rubricVersion": 1, "agreement": 0.84, "note": "2026-12-02 bench: agreement below 0.9; precision pending" },
+    { "check": "page-title", "qualified": false, "rubricVersion": 1, "agreement": 1, "note": "2026-12-02 bench: 3 items only; precision pending" }
+  ]
+}

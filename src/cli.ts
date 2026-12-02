@@ -22,7 +22,8 @@ import {
 import { benchBatch, benchMarkdown, benchPages, buildReference, defaultReferenceName, readXlsx, resolveBatchDir, scoreBench, writeBench, type Reference } from './bench.ts';
 import { judgeDirs, reportDirsOf } from './judge/run.ts';
 import { agreementOf, precisionOf, spotcheckCsv } from './judge/spotcheck.ts';
-import { defaultCacheDir, parseChecks } from './judge/judge.ts';
+import { defaultCacheDir, parseChecks, type JudgeReport } from './judge/judge.ts';
+import { judgeFor, judgedFindings, judgedReportMarkdown, judgedScore, loadQualification } from './judge/score.ts';
 import { JUDGE_MODEL, judgeMode, type Effort } from './judge/backend.ts';
 import { applySamePagesFrom, batchName, parseBatchFile, preflight, renderBatch, resolveEntries, runBatch, type EntrySettings } from './batch.ts';
 
@@ -358,8 +359,15 @@ async function render(argv: string[]) {
   extras.summaryMd = await opt('summary.md');
   const handoffMd = await opt('handoff.md');
   extras.hasHandoff = handoffMd !== undefined;
-  extras.fixPrompt = await writeFixPrompt(report, dir, extras.assisted?.findings, handoffMd);
-  await writeFile(join(dir, 'report.md'), reportMarkdown(report, extras.diff));
+  // The judged review, when its judge.json was made for this very report.
+  const judgeRaw = await opt('judge.json');
+  const judge = judgeRaw ? judgeFor(report, JSON.parse(judgeRaw) as JudgeReport) : undefined;
+  if (judge) {
+    const qualification = loadQualification();
+    extras.judge = { report: judge, score: judgedScore(judge, report.summary.score.overall, qualification), qualification };
+  }
+  extras.fixPrompt = await writeFixPrompt(report, dir, [...(extras.assisted?.findings ?? []), ...(judge ? judgedFindings(judge) : [])], handoffMd);
+  await writeFile(join(dir, 'report.md'), reportMarkdown(report, extras.diff) + (extras.judge ? '\n' + judgedReportMarkdown(extras.judge.report, extras.judge.score, extras.judge.qualification) : ''));
   await writeFile(join(dir, 'report.html'), renderHtml(report, extras));
   console.log(join(dir, 'report.html'));
 }
@@ -419,6 +427,11 @@ async function judge(argv: string[]) {
     },
     (m) => console.error(m),
   );
+  if (!values['dry-run']) {
+    // Show the verdicts in the reports (and the batch page when a batch folder was given).
+    for (const r of results) if (r.judge) await render([r.dir]).catch((e) => console.error(`render ${r.dir}: ${(e as Error).message}`));
+    if (existsSync(join(positionals[0], 'batch.json'))) console.error(`batch page: ${await renderBatch(positionals[0])}`);
+  }
   const total = results.reduce((a, r) => ({ items: a.items + r.items, cost: a.cost + (r.judge?.stats.costUsd ?? 0), fail: a.fail + (r.judge?.stats.fail ?? 0) }), { items: 0, cost: 0, fail: 0 });
   console.log(JSON.stringify({ reports: results.length, errors: results.filter((r) => r.error).length, items: total.items, fail: total.fail, costUsd: Math.round(total.cost * 1000) / 1000 }, null, 2));
 }

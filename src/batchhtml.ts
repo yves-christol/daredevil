@@ -13,6 +13,22 @@ export interface BatchExtras {
   summaryMd?: string;
   /** Indexes of entries with an agent review (summary.md in their report folder). */
   reviewed?: Set<number>;
+  /** Judged review per entry index (judge.json in its report folder, made for that report). */
+  judged?: Map<number, EntryJudged>;
+}
+
+/** An entry's judged scores: `score` from qualified checks only (and the index), `provisional` from all checks. */
+export interface EntryJudged {
+  score?: number;
+  provisional?: number;
+  index?: number;
+}
+
+function judgedCell(j: EntryJudged | undefined): string {
+  if (!j) return '<span class="muted">–</span>';
+  if (j.score !== undefined) return `<span class="pill band-${band(j.score)}">${j.score}</span>`;
+  if (j.provisional !== undefined) return `${j.provisional}<br><span class="muted small">provisional</span>`;
+  return '<span class="muted">–</span>';
 }
 
 const STATUS_LABEL: Record<EntryStatus, string> = {
@@ -67,7 +83,7 @@ export function worstFirst(entries: BatchEntryResult[]): { e: BatchEntryResult; 
     .sort((a, b) => (scored(b.e) ? 1 : 0) - (scored(a.e) ? 1 : 0) || (a.e.score?.overall ?? 0) - (b.e.score?.overall ?? 0) || a.order - b.order);
 }
 
-function dial(b: BatchReport, { e }: { e: BatchEntryResult; order: number }): string {
+function dial(b: BatchReport, { e, order }: { e: BatchEntryResult; order: number }, j?: EntryJudged): string {
   const href = reportHref(e);
   const ok = scored(e);
   const c = changeOf(b, e);
@@ -83,10 +99,11 @@ function dial(b: BatchReport, { e }: { e: BatchEntryResult; order: number }): st
   ${ok ? ring(e.score!.overall, 120) : `<div class="dial-empty" aria-hidden="true">–</div>`}
   <h3>${label}</h3>
   <p class="small">${ok ? `<span class="band-text-${bd}"><span aria-hidden="true">${BAND_ICON[bd!]}</span> ${BAND_LABEL[bd!]}</span>${change ? ` · ${change}` : ''}` : `<span class="${e.status === 'pending' ? 'muted' : 'warn-text'}"><span aria-hidden="true">${e.status === 'pending' ? '…' : '✕'}</span> ${STATUS_LABEL[e.status]}</span>`}${e.loggedIn ? '<span class="muted"> · logged in</span>' : ''}</p>
+  ${j?.index !== undefined ? `<p class="small">Index ${j.index} · judged ${j.score}</p>` : j?.provisional !== undefined ? `<p class="small muted">Judged ${j.provisional} (provisional)</p>` : ''}
 </li>`;
 }
 
-function row(b: BatchReport, { e, order }: { e: BatchEntryResult; order: number }, reviewed: boolean): string {
+function row(b: BatchReport, { e, order }: { e: BatchEntryResult; order: number }, reviewed: boolean, j?: EntryJudged): string {
   const href = reportHref(e);
   const ok = scored(e);
   const s = e.score;
@@ -101,10 +118,12 @@ function row(b: BatchReport, { e, order }: { e: BatchEntryResult; order: number 
         ? '<td class="num"><span class="muted">new</span></td>'
         : '<td class="num"><span class="muted">–</span></td>';
   const top = e.topIssue;
-  return `<tr data-order="${order}" data-label="${esc(e.label.toLowerCase())}" data-score="${ok ? s!.overall : ''}" data-delta="${num(c.delta)}" data-pages="${num(e.pagesScanned)}" data-groups="${ok ? num(e.issueGroups) : ''}" data-critical="${ok ? num(e.byImpact?.critical) : ''}">
+  return `<tr data-order="${order}" data-label="${esc(e.label.toLowerCase())}" data-score="${ok ? s!.overall : ''}" data-delta="${num(c.delta)}" data-pages="${num(e.pagesScanned)}" data-groups="${ok ? num(e.issueGroups) : ''}" data-critical="${ok ? num(e.byImpact?.critical) : ''}" data-judged="${num(j?.score ?? j?.provisional)}" data-index="${num(j?.index)}">
   <th scope="row">${href ? `<a href="${esc(href)}">${esc(e.label)}</a>` : esc(e.label)}<br><span class="muted small entry-url">${(e.urls ?? [e.url]).map((u) => esc(u.replace(/^https?:\/\//, '')).replace(/\//g, '/<wbr>')).join(' + ')}${e.loggedIn ? ' · logged in' : ''}</span></th>
   <td class="num">${ok ? `<span class="pill band-${bd}">${s!.overall}</span><br><span class="small band-text-${bd}"><span aria-hidden="true">${BAND_ICON[bd!]}</span> ${BAND_LABEL[bd!]}</span>` : '<span class="muted">–</span>'}</td>
   ${delta}
+  <td class="num">${judgedCell(j)}</td>
+  <td class="num">${j?.index !== undefined ? j.index : '<span class="muted">–</span>'}</td>
   <td class="num nowrap">${ok ? `${s!.byLevel.A}<span class="muted"> / </span>${s!.byLevel.AA}` : ''}</td>
   <td class="num">${num(e.pagesScanned)}${e.pagesFailed ? `<br><span class="warn-text small">${e.pagesFailed} failed</span>` : ''}</td>
   <td class="num">${ok ? num(e.issueGroups) : ''}</td>
@@ -146,7 +165,7 @@ export function renderBatchHtml(b: BatchReport, extras: BatchExtras = {}): strin
 <section id="entries" aria-labelledby="entries-h">
   <h2 id="entries-h" class="visually-hidden">Scores</h2>
   <ul class="dial-grid">
-    ${worstFirst(b.entries).map((x) => dial(b, x)).join('\n')}
+    ${worstFirst(b.entries).map((x) => dial(b, x, extras.judged?.get(x.order))).join('\n')}
   </ul>
   <p class="muted small legend">Worst first. ${(['bad', 'poor', 'fair', 'good'] as Band[]).map((k) => `<span class="band-text-${k}"><span aria-hidden="true">${BAND_ICON[k]}</span> ${BAND_LABEL[k]}</span> ${k === 'good' ? '90+' : k === 'fair' ? '75–89' : k === 'poor' ? '50–74' : 'under 50'}`).join(' · ')}${b.entries.some((e) => changeOf(b, e).comparable === false) ? ' · * not strictly comparable' : ''}</p>
 </section>
@@ -166,6 +185,8 @@ ${extras.summaryMd ? `<section id="summary" aria-labelledby="summary-h" class="p
       <th scope="col" data-sort="label">Entry</th>
       <th scope="col" class="num" data-sort="score" aria-sort="ascending">Score</th>
       <th scope="col" class="num" data-sort="delta">Change</th>
+      <th scope="col" class="num" data-sort="judged">Judged</th>
+      <th scope="col" class="num" data-sort="index">Index</th>
       <th scope="col" class="num">A / AA</th>
       <th scope="col" class="num" data-sort="pages">Pages</th>
       <th scope="col" class="num" data-sort="groups">Root causes</th>
@@ -174,7 +195,7 @@ ${extras.summaryMd ? `<section id="summary" aria-labelledby="summary-h" class="p
       <th scope="col">Status</th>
     </tr></thead>
     <tbody>
-    ${worstFirst(b.entries).map((x) => row(b, x, !!extras.reviewed?.has(x.order))).join('\n')}
+    ${worstFirst(b.entries).map((x) => row(b, x, !!extras.reviewed?.has(x.order), extras.judged?.get(x.order))).join('\n')}
     </tbody>
   </table></div>
   <p class="visually-hidden" aria-live="polite" id="sort-status"></p>
@@ -187,6 +208,7 @@ ${b.shared?.length ? sharedSection(b) : ''}
   <h2 id="method-h">Method and limits</h2>
   <p>Each entry is a separate audit with its own crawl and score (scoring v${esc(b.tool.scoringVersion)}): the mean of that audit's lowest-scoring pages. This page does not combine them into one score. Compare entries only when they were audited with the same options; the detailed reports list the options used.</p>
   <p><strong>Change</strong> compares each audit with ${b.previous ? 'the same scope in the previous batch of the same name' : 'the previous audit of the same scope'}. “Not strictly comparable” means the two runs scanned different pages, or ran with different tool versions or options: re-run with <code>samePages</code> for a strict comparison.</p>
+  ${extras.judged?.size ? `<p><strong>Judged</strong> is the judged review by an AI model (link texts, alt texts, page titles; see each report): from calibrated checks only, or marked <em>provisional</em> while no check has passed calibration. <strong>Index</strong> = 60 % score + 40 % judged, computed only from calibrated checks, for ranking; the score stays the reference.</p>` : ''}
   <p><strong>Shared root causes</strong> are issue groups with the same rule and the same signature (component, selector pattern or colour pair) in several audits. Gains are per audit, each on its own score: they do not add up to one number.</p>
   <p><strong>Limits.</strong> Automated rules find only part of WCAG failures. A high score means few detectable violations, not conformance.</p>
   <p class="muted small">daredevil ${esc(b.tool.version)} · batch file <code>${esc(b.source)}</code> · batch schema ${esc(b.schemaVersion)} · data: <code>batch.json</code></p>
@@ -196,7 +218,7 @@ ${pageEnd(JS)}`;
 }
 
 /** index.md: the same table, for a terminal or a pull request. */
-export function batchMarkdown(b: BatchReport, reviewed?: Set<number>): string {
+export function batchMarkdown(b: BatchReport, reviewed?: Set<number>, judged?: Map<number, EntryJudged>): string {
   const s = b.summary;
   const cell = (v: string) => v.replace(/\|/g, '\\|').replace(/\n/g, ' ');
   const lines = [
@@ -204,8 +226,8 @@ export function batchMarkdown(b: BatchReport, reviewed?: Set<number>): string {
     '',
     `${b.generatedAt} · ${s.entries} audits · ${s.ok} scored${s.notOk ? ` · ${s.notOk} without a score` : ''}${s.min !== undefined ? ` · scores ${s.min} to ${s.max}, median ${s.median}` : ''}${b.complete ? '' : ' · **incomplete**'}`,
     '',
-    '| Entry | Score | Change | A / AA | Pages | Root causes | Critical | Top issue | Status |',
-    '|---|--:|--:|--:|--:|--:|--:|---|---|',
+    '| Entry | Score | Change | Judged | Index | A / AA | Pages | Root causes | Critical | Top issue | Status |',
+    '|---|--:|--:|--:|--:|--:|--:|--:|--:|---|---|',
   ];
   if (b.previous) {
     const p = b.previous;
@@ -217,7 +239,7 @@ export function batchMarkdown(b: BatchReport, reviewed?: Set<number>): string {
     const href = reportHref(e);
     const label = href ? `[${cell(e.label)}](${href})` : cell(e.label);
     lines.push(
-      `| ${label} | ${ok ? `${e.score!.overall} ${BAND_LABEL[band(e.score!.overall)]}` : '–'} | ${c.delta !== undefined ? `${signed(c.delta)}${c.comparable === false ? '*' : ''}` : c.isNew ? 'new' : '–'} | ${ok ? `${e.score!.byLevel.A} / ${e.score!.byLevel.AA}` : ''} | ${e.pagesScanned ?? ''} | ${ok ? (e.issueGroups ?? '') : ''} | ${ok ? (e.byImpact?.critical ?? 0) : ''} | ${ok && e.topIssue ? `\`${e.topIssue.ruleId}\` ${cell(e.topIssue.help)}` : ''} | ${STATUS_LABEL[e.status]}${reviewed?.has(order) ? ' · AI review' : ''}${e.error ? `: ${cell(e.error.split('\n')[0].slice(0, 200))}` : ''} |`,
+      `| ${label} | ${ok ? `${e.score!.overall} ${BAND_LABEL[band(e.score!.overall)]}` : '–'} | ${c.delta !== undefined ? `${signed(c.delta)}${c.comparable === false ? '*' : ''}` : c.isNew ? 'new' : '–'} | ${(() => { const j = judged?.get(order); return j?.score !== undefined ? String(j.score) : j?.provisional !== undefined ? `${j.provisional} (provisional)` : '–'; })()} | ${judged?.get(order)?.index ?? '–'} | ${ok ? `${e.score!.byLevel.A} / ${e.score!.byLevel.AA}` : ''} | ${e.pagesScanned ?? ''} | ${ok ? (e.issueGroups ?? '') : ''} | ${ok ? (e.byImpact?.critical ?? 0) : ''} | ${ok && e.topIssue ? `\`${e.topIssue.ruleId}\` ${cell(e.topIssue.help)}` : ''} | ${STATUS_LABEL[e.status]}${reviewed?.has(order) ? ' · AI review' : ''}${e.error ? `: ${cell(e.error.split('\n')[0].slice(0, 200))}` : ''} |`,
     );
   }
   if (b.shared?.length) {
@@ -251,7 +273,7 @@ const JS = `
     b.addEventListener('click', function () {
       var key = th.getAttribute('data-sort');
       var cur = th.getAttribute('aria-sort');
-      var dir = cur ? (cur === 'ascending' ? 'descending' : 'ascending') : (key === 'label' || key === 'score' ? 'ascending' : 'descending');
+      var dir = cur ? (cur === 'ascending' ? 'descending' : 'ascending') : (key === 'label' || key === 'score' || key === 'judged' || key === 'index' ? 'ascending' : 'descending');
       heads.forEach(function (h) { h.removeAttribute('aria-sort'); });
       th.setAttribute('aria-sort', dir);
       var rows = Array.prototype.slice.call(tbody.rows);

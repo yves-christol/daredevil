@@ -23,9 +23,13 @@ const KNOWN_SELECTORS: { cmp: string; selector: string }[] = [
   { cmp: 'iubenda', selector: '.iubenda-cs-reject-btn' },
 ];
 
-/** Fallback: visible buttons/links whose text means "reject" in French or English. */
-const REJECT_TEXT =
-  /^\s*(continuer sans accepter|tout refuser|refuser( tout| les cookies)?|je refuse|reject( all)?|decline( all)?|deny( all)?|only (necessary|essential)( cookies)?|necessary cookies only|use necessary cookies only)\s*[→>]?\s*$/i;
+/**
+ * Fallback: visible buttons/links whose text means "reject" in French or English,
+ * optionally followed by an arrow or chevron (→ ➔ ➜ › » > …, e.g. Bouygues Telecom's
+ * "Continuer sans accepter ➔").
+ */
+export const REJECT_TEXT =
+  /^\s*(continuer sans accepter|tout refuser|refuser( tout| les cookies)?|je refuse|reject( all)?|decline( all)?|deny( all)?|only (necessary|essential)( cookies)?|necessary cookies only|use necessary cookies only)\s*[→⟶➔➙➛➜➝➞➟➠➡➤›»>]?\s*$/i;
 
 export interface ConsentResult {
   dismissed: boolean;

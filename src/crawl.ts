@@ -49,6 +49,16 @@ export function scopeFromUrl(startUrl: string): Scope {
   return { origin: u.origin, pathPrefix: path === '/' || path === '' ? '' : path };
 }
 
+/**
+ * The start URL to crawl from after following its redirect: the requested URL when the
+ * redirect stays inside its scope (/forfaits-mobiles -> /forfaits-mobiles/sans-engagement,
+ * / -> /index: the scope stays the one asked for), the redirect target otherwise
+ * (mysite.com -> www.mysite.com).
+ */
+export function startAfterRedirect(requested: string, final: string): string {
+  return inScope(final, scopeFromUrl(requested)) ? requested : final;
+}
+
 /** Path (+ query) of a page; with `withHost` (audits spanning several hosts), prefixed by the host. */
 export function pathOf(url: string, withHost = false): string {
   const u = new URL(url);

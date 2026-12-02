@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inScope, normalizeUrl, outermost, pathOf, scopeConflicts, scopeFromUrl, scopeIndex, scopesLabel } from '../src/crawl.ts';
+import { inScope, normalizeUrl, startAfterRedirect, outermost, pathOf, scopeConflicts, scopeFromUrl, scopeIndex, scopesLabel } from '../src/crawl.ts';
 import { levelOf, principleOf, successCriteria } from '../src/wcag.ts';
 import { nodeSignature, normalizeSelector } from '../src/group.ts';
 import { scorePage } from '../src/score.ts';
 import { LOGOUT_URL, defaultStateFile, isLoginUrl, sessionLifetime } from '../src/auth.ts';
 import type { PageResult, Report, RuleResult } from '../src/types.ts';
 import { keyboardChecks } from '../src/keyboard.ts';
+import { REJECT_TEXT } from '../src/consent.ts';
 
 test('scope: /shop includes subpaths but not /shopping', () => {
   const s = scopeFromUrl('https://www.mysite.com/shop/');
@@ -436,4 +437,22 @@ test('keyboard checks: plain-language verdicts from the probe', () => {
   assert.equal(by.focus.elements?.length, 1);
   assert.match(by.trap.todo, /iframe/, 'iframe caveat');
   assert.ok(bad.every((c) => !c.ok && c.why && c.todo));
+});
+
+test('consent: reject texts match with or without a trailing arrow, accept texts never', () => {
+  for (const t of ['Continuer sans accepter', 'Continuer sans accepter ➔', 'Continuer sans accepter →', 'Tout refuser >', 'Reject all ›', 'Refuser »', ' Je refuse ➜ ']) {
+    assert.ok(REJECT_TEXT.test(t), t);
+  }
+  for (const t of ['Tout accepter', 'Accepter ➔', 'Continuer sans accepter les conditions', 'Paramétrer ➔', 'Accept all']) {
+    assert.ok(!REJECT_TEXT.test(t), t);
+  }
+});
+
+test('start URL redirects: scope kept inside, followed outside', () => {
+  const b = 'https://www.example.fr';
+  assert.equal(startAfterRedirect(`${b}/forfaits`, `${b}/forfaits/sans-engagement`), `${b}/forfaits`);
+  assert.equal(startAfterRedirect(`${b}/`, `${b}/index`), `${b}/`);
+  assert.equal(startAfterRedirect('https://example.fr/', `${b}/`), `${b}/`);
+  assert.equal(startAfterRedirect(`${b}/shop`, `${b}/shopping`), `${b}/shopping`);
+  assert.equal(startAfterRedirect('http://www.example.fr/', `${b}/`), `${b}/`);
 });

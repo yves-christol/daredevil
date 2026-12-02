@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { AssistedFinding, AuditConfig, Report } from './types.ts';
-import { outermost, scopeConflicts, scopeFromUrl, scopesLabel, scopesOf, scopeText } from './crawl.ts';
+import { outermost, scopeConflicts, scopeFromUrl, scopesLabel, scopesOf, scopeText, startAfterRedirect } from './crawl.ts';
 import { WCAG_TAGS } from './wcag.ts';
 import { runAudit } from './audit.ts';
 import { buildReport, diffReports, reportMarkdown, type ReportDiff } from './report.ts';
@@ -111,14 +111,15 @@ export async function buildAuditConfig(o: AuditOptions, log: Log): Promise<Audit
   const startUrls: string[] = [];
   for (const url of o.startUrls) {
     let startUrl = url;
-    // Follow redirects (e.g. mysite.com -> www.mysite.com) so the scope matches real URLs.
+    // Follow redirects (e.g. mysite.com -> www.mysite.com) so the scope matches real URLs,
+    // unless the target is inside the requested scope (then the scope stays the requested one).
     // Not when logged in: this request carries no session, so it would follow the login redirect.
     if (!o.auth)
       try {
         const res = await fetch(startUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
         if (res.url && res.url !== startUrl) {
-          log(`start URL ${url} redirects to ${res.url}`);
-          startUrl = res.url;
+          startUrl = startAfterRedirect(url, res.url);
+          log(`start URL ${url} redirects to ${res.url}${startUrl === url ? ' (inside its scope: scope kept)' : ''}`);
         }
       } catch {
         /* let the browser report the failure */

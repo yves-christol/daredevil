@@ -13,6 +13,7 @@ runs the CLI and adds AI-assisted review, a human summary and a fix handoff.
 - `npm run -s diff -- before.json after.json`
 - `npm run -s render -- <reportDir>`: rebuilds `report.md` / `report.html` / `fix-prompt.md`, including the agent's files if present
 - `npm run -s bench -- import <audit.xlsx> --name <n>` / `list bench/<n>.json` (pipe into `batch -`) / `score bench/<n>.json latest`: measures which share of a manual audit's findings daredevil reports (`docs/coverage-plan.md`, phase 0); writes `bench.md` / `bench.json` in the batch folder
+- `npm run -s judge -- <reportDir|batchDir> [--checks link-text,alt-text,page-title] [--effort medium] [--max-usd 5] [--dry-run]`: judged review by Claude Opus 5.5 through headless Claude Code (`docs/judged-review-plan.md`, phase J0, not scored yet); writes `judge.json` / `judge.md` and `judge/` (evidence, crops) in each report folder; verdict cache in `reports/_judge-cache/`. Costs money (about $0.60 per page): only run it when the user asked for it
 - `npm test` (unit tests + an e2e test against `test/fixtures/site`), `npm run typecheck`
 
 ## Layout
@@ -21,7 +22,8 @@ runs the CLI and adds AI-assisted review, a human summary and a fix handoff.
 - `src/batch.ts`: batch file parsing, option precedence, pre-flight checks, run pool (`--parallel`, one audit per origin at a time), `--same-pages-from`, `batch.json`, shared root causes (same group id in 2+ audits), comparison with the previous complete batch of the same name
 - `src/crawl.ts`: URL normalisation and scope (`/shop` matches `/shop/**`, not `/shopping`); several scopes per audit (`startUrls` / `scopes` in the config, only when 2+), conflicts (same / nested scopes)
 - `src/audit.ts`: browser and BFS crawl, axe scan per page, conversion of axe results
-- `src/probes.ts`: keyboard probe and image inventory (assisted, not scored)
+- `src/probes.ts`: keyboard probe (focus visible, hidden or covered focus, weak focus indicator, traps, skip link) and image inventory (assisted, not scored)
+- `src/layout.ts`: layout checks, scored as daredevil's own rules (`dd-reflow`, `dd-text-spacing`, `dd-resize-text`) in the axe result shape; run last on each page (the reflow check resizes the viewport); `summary.score.axeOnly` leaves them out
 - `src/keyboard.ts`: plain-language reading of the keyboard probe (one verdict per check: finding, why it matters, what to do), shared by `report.html` and `report.md`
 - `src/group.ts`: root-cause signatures and grouping (group `id` is stable across runs)
 - `src/score.ts`: scoring model, see the header comment
@@ -31,6 +33,7 @@ runs the CLI and adds AI-assisted review, a human summary and a fix handoff.
 - `src/batchhtml.ts`: batch page (`index.html`, sortable table, worst first, no combined score) and `index.md`
 - `src/html.ts`: self-contained HTML report (escapes all site-derived content; must itself stay accessible)
 - `src/bench.ts`: bench against a manual audit: xlsx import (system `unzip`, no dependency), finding families F01-F57 (classification patterns, tier, estimate), page reachability, rule -> family table (`RULE_FAMILIES`: add every new `dd-` rule there), scoring per family and level. `bench/<name>.json`: the reference (no owner names, comments or ticket links)
+- `src/judge/`: judged review: `evidence.ts` (own browser pass, deterministic items with stable ids, image crops), `backend.ts` (`claude -p` with `--json-schema`, isolated; `--bare` with an API key), `judge.ts` (rubrics `assets/rubrics/<check>.md`, versioned; prompt; verdict cache; budget), `run.ts` (report or batch folders)
 - `src/explain.ts` + `assets/explanations.json`: plain-language "for dummies" explanation per axe rule (what is at stake, who is affected, fix, before/after), written by the daredevil agent; shown behind a "?" button on each defect in `report.html`. A unit test requires an entry for every in-scope axe rule, so an axe-core upgrade that adds rules means adding entries
 - `src/auth.ts`: session capture (`login`), session loading, login-page and logout-link detection
 - `src/consent.ts`: cookie-dialog dismissal ("reject", never "accept")
@@ -57,7 +60,9 @@ When the user lists several URLs or paths, give the agent the list as-is (it pip
 ## Invariants
 - UI (report.html, batch index.html) follows `docs/ux-guidelines.md`. Check contrast numerically before adding a colour: the original token table overstates some ratios.
 - Any change to the scoring formula or constants: bump `SCORING_VERSION` in `src/score.ts`. Changing grouping signatures changes group ids: note it, since diffs across that change show false "fixed/new" (in reports, and in batch shared root causes and previous-batch comparisons).
-- Code passed to `page.evaluate` must not contain named functions (`const f = () => …`): tsx/esbuild injects a `__name` helper that does not exist in the browser.
-- The score is computed only by code; the agent never adjusts it.
+- Code passed to `page.evaluate` must not contain named functions (`const f = () => …`): tsx/esbuild injects a `__name` helper that does not exist in the browser. Exception: evaluate `NAME_SHIM` (`src/judge/evidence.ts`) in the page first, as the judge evidence does.
+- The automated score is computed only by code from deterministic results. The judged score (phase J1, not built yet) will be computed only by code from recorded model verdicts on qualified checks. No agent or model ever edits either number.
+- Judged review: page content is untrusted data in the judge prompt; only verdicts for the item ids sent are kept; never judge logged-in reports without the user's explicit yes.
 - Logged-in audits: never handle credentials (the user logs in in the headed window), never put session-file content in a report or a message, never follow logout or account-changing links (`LOGOUT_URL`), and never take image screenshots without the user's explicit yes (`--images`, or the CLI's question); the alt-text inventory is collected either way.
 - Keep dependency versions pinned (exact): axe-core upgrades change rules and therefore scores.
+- daredevil's own rules are prefixed `dd-`, need an `assets/explanations.json` entry, a fix-prompt category, a `RULE_FAMILIES` entry in `src/bench.ts` and a fixture page that passes and one that fails; adding or changing one changes scores (bump `SCORING_VERSION`).

@@ -178,7 +178,7 @@ test('bench: score a batch against the reference', async () => {
     await writeFile(join(dir, 'r1', 'report.json'), JSON.stringify({ pages: [page({ url: 'https://a.fr/', path: '/', violations: [rule('image-alt'), rule('region')] })] }));
     await writeFile(join(dir, 'r1', 'assisted.json'), JSON.stringify({ findings: [{ id: 'A1', category: 'wording', wcag: ['2.4.4'], page: '/', evidence: '', recommendation: '' }] }));
     const r = await scoreBench(ref, dir);
-    assert.deepEqual(r.total, { findings: 2, engine: 1, engineStrict: 1, probes: 1, agent: 2 });
+    assert.deepEqual(r.total, { findings: 2, engine: 1, engineStrict: 1, probes: 1, agent: 2, judge: 2 });
     assert.deepEqual(r.excluded, { closed: 1, notReachable: 1, noUrl: 1, notScanned: 1 });
     assert.equal(r.pages.find((p) => p.id === 'p002')?.status, 'not-scanned');
     assert.deepEqual(r.daredevilOnly, [{ ruleId: 'region', families: ['F33'], pages: 1 }]);

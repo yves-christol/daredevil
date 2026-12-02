@@ -27,7 +27,7 @@ export const BENCH_SCHEMA_VERSION = '1.0.0';
 
 export type Tier = 'A' | 'B' | 'C' | 'D';
 export type Reach = 'public' | 'login' | 'state' | 'pdf' | 'gone';
-export type Level = 'engine' | 'probes' | 'agent';
+export type Level = 'engine' | 'probes' | 'agent' | 'judge';
 
 export interface Family {
   code: string;
@@ -384,6 +384,7 @@ export const RULE_FAMILIES: Record<string, string[]> = {
   blink: ['F48'], marquee: ['F48'], 'meta-refresh': ['F48'],
   'target-size': ['F50'],
   'html-has-lang': ['F52'], 'html-lang-valid': ['F52'], 'html-xml-lang-mismatch': ['F52'],
+  'dd-resize-text': ['F19'], 'dd-text-spacing': ['F20'], 'dd-reflow': ['F21'],
   'th-has-data-cells': ['F57'], 'td-headers-attr': ['F57'], 'scope-attr-valid': ['F57'], 'td-has-header': ['F57'],
   'table-fake-caption': ['F57'], 'empty-table-header': ['F57'],
 };
@@ -406,8 +407,25 @@ const CATEGORY_FAMILIES: Record<string, string[]> = {
 
 const addAll = (set: Set<string>, codes: string[] | undefined) => codes?.forEach((c) => set.add(c));
 
+/** Judge verdicts (judge.json) as families: a fail at high or medium confidence. */
+export interface JudgeFail {
+  check: string;
+  problem: string;
+  confidence: string;
+}
+export function judgeFamilies(fails: JudgeFail[]): string[] {
+  const out: string[] = [];
+  for (const f of fails) {
+    if (f.confidence === 'low') continue;
+    if (f.check === 'link-text') out.push('F17');
+    else if (f.check === 'page-title') out.push('F11');
+    else if (f.check === 'alt-text') out.push(f.problem === 'decorative-with-alt' || f.problem === 'redundant' ? 'F14' : 'F15');
+  }
+  return out;
+}
+
 /** Families reported on one page, cumulative per level. */
-export function detectedFamilies(page: PageResult, assisted: AssistedFinding[] = [], siteWide: Set<string> = new Set()): Record<Level | 'engineStrict', Set<string>> {
+export function detectedFamilies(page: PageResult, assisted: AssistedFinding[] = [], siteWide: Set<string> = new Set(), judged: JudgeFail[] = []): Record<Level | 'engineStrict', Set<string>> {
   const engine = new Set<string>();
   const engineStrict = new Set<string>();
   for (const v of page.violations) {
@@ -419,6 +437,8 @@ export function detectedFamilies(page: PageResult, assisted: AssistedFinding[] =
   const kb = page.keyboard;
   if (kb) {
     if (kb.noVisibleFocus.length) addAll(probes, ['F22', 'F23']);
+    if (kb.weakFocus?.length) probes.add('F23');
+    if (kb.hiddenFocus?.length) probes.add('F26');
     if (kb.possibleTrap) probes.add('F27');
     if (!kb.hasSkipLink) probes.add('F28');
     if (!kb.capped && kb.tabbableElements > 0 && kb.tabStops < 0.8 * kb.tabbableElements) probes.add('F27');
@@ -428,7 +448,9 @@ export function detectedFamilies(page: PageResult, assisted: AssistedFinding[] =
     const fromWcag = (f.wcag ?? []).flatMap((sc) => WCAG_FAMILIES[sc] ?? []);
     addAll(agent, fromWcag.length ? fromWcag : CATEGORY_FAMILIES[f.category]);
   }
-  return { engine, engineStrict, probes, agent };
+  const judge = new Set(agent);
+  addAll(judge, judgeFamilies(judged));
+  return { engine, engineStrict, probes, agent, judge };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -441,8 +463,10 @@ export interface BenchCounts {
   engineStrict: number;
   probes: number;
   agent: number;
+  /** + the judged review's fails (judge.json; high or medium confidence). */
+  judge: number;
 }
-const zero = (): BenchCounts => ({ findings: 0, engine: 0, engineStrict: 0, probes: 0, agent: 0 });
+const zero = (): BenchCounts => ({ findings: 0, engine: 0, engineStrict: 0, probes: 0, agent: 0, judge: 0 });
 
 /** A root-cause group present on at least this share of the scanned pages is site-wide (template). */
 export const SITE_WIDE_SHARE = 0.5;
@@ -537,10 +561,12 @@ export async function scoreBench(ref: Reference, batchDir: string): Promise<Benc
     }
     const assistedFile = await readJson<{ findings: AssistedFinding[] }>(join(batchDir, entry!.reportDir!, 'assisted.json'));
     const assisted = (assistedFile?.findings ?? []).filter((f) => !f.page || f.page === page.path);
-    const det = detectedFamilies(page, assisted, siteWide);
+    const judgeFile = await readJson<{ pages: { path: string; items: (JudgeFail & { verdict: string; unjudged?: string })[] }[] }>(join(batchDir, entry!.reportDir!, 'judge.json'));
+    const judged = (judgeFile?.pages.find((x) => x.path === page.path)?.items ?? []).filter((v) => v.verdict === 'fail' && !v.unjudged);
+    const det = detectedFamilies(page, assisted, siteWide, judged);
     const counts = zero();
     for (const f of open) {
-      const hit = { findings: 1, engine: +det.engine.has(f.family), engineStrict: +det.engineStrict.has(f.family), probes: +det.probes.has(f.family), agent: +det.agent.has(f.family) };
+      const hit = { findings: 1, engine: +det.engine.has(f.family), engineStrict: +det.engineStrict.has(f.family), probes: +det.probes.has(f.family), agent: +det.agent.has(f.family), judge: +det.judge.has(f.family) };
       const t = FAMILY_BY_CODE.get(f.family)?.tier ?? 'D';
       for (const c of [counts, total, getOr(fam, f.family), getOr(prio, f.priority), getOr(tier, t)]) add(c, hit);
     }
@@ -589,14 +615,15 @@ function add(a: BenchCounts, b: BenchCounts) {
   a.engineStrict += b.engineStrict;
   a.probes += b.probes;
   a.agent += b.agent;
+  a.judge += b.judge;
 }
 
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)} %` : '–');
 
 export function benchMarkdown(r: BenchResult): string {
-  const cells = (c: BenchCounts) => `${c.findings} | ${pct(c.engineStrict, c.findings)} | ${pct(c.engine, c.findings)} | ${pct(c.probes, c.findings)} | ${pct(c.agent, c.findings)}`;
+  const cells = (c: BenchCounts) => `${c.findings} | ${pct(c.engineStrict, c.findings)} | ${pct(c.engine, c.findings)} | ${pct(c.probes, c.findings)} | ${pct(c.agent, c.findings)} | ${pct(c.judge, c.findings)}`;
   const row = (label: string, c: BenchCounts) => `| ${label} | ${cells(c)} |`;
-  const head = '| | Findings | Engine (strict) | Engine | + probes | + agent |\n|---|--:|--:|--:|--:|--:|';
+  const head = '| | Findings | Engine (strict) | Engine | + probes | + agent | + judge |\n|---|--:|--:|--:|--:|--:|--:|';
   const scanned = r.pages.filter((p) => p.status === 'scanned').length;
   const out = [
     `# Bench: ${r.reference.name}`,
@@ -627,15 +654,15 @@ export function benchMarkdown(r: BenchResult): string {
     '',
     'Estimate: engine / engine + agent, from docs/bench.md.',
     '',
-    '| Family | Tier | Findings | Engine (strict) | Engine | + probes | + agent | Estimate |',
-    '|---|:-:|--:|--:|--:|--:|--:|--:|',
+    '| Family | Tier | Findings | Engine (strict) | Engine | + probes | + agent | + judge | Estimate |',
+    '|---|:-:|--:|--:|--:|--:|--:|--:|--:|',
     ...r.byFamily.map((c) => `| ${c.code} ${c.en} | ${c.tier} | ${cells(c)} | ${Math.round(c.est[0] * 100)} / ${Math.round(c.est[1] * 100)} % |`),
     '',
     '## Pages',
     '',
-    '| Page | Findings | Engine (strict) | Engine | + probes | + agent |',
-    '|---|--:|--:|--:|--:|--:|',
-    ...r.pages.map((p) => (p.status === 'scanned' ? row(`${p.id} ${p.name}`, p.counts) : `| ${p.id} ${p.name} | ${p.counts.findings} | not scanned: ${p.reason} | | | |`)),
+    '| Page | Findings | Engine (strict) | Engine | + probes | + agent | + judge |',
+    '|---|--:|--:|--:|--:|--:|--:|',
+    ...r.pages.map((p) => (p.status === 'scanned' ? row(`${p.id} ${p.name}`, p.counts) : `| ${p.id} ${p.name} | ${p.counts.findings} | not scanned: ${p.reason} | | | | |`)),
   ];
   if (r.daredevilOnly.length) {
     out.push('', '## Reported by daredevil only', '', 'Rules reported on measured pages where the manual audit has no finding of the same family.', '', '| Rule | Families | Pages |', '|---|---|--:|');

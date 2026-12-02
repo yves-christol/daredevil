@@ -20,6 +20,10 @@ import {
   writeFixPrompt,
 } from './run.ts';
 import { benchBatch, benchMarkdown, benchPages, buildReference, defaultReferenceName, readXlsx, resolveBatchDir, scoreBench, writeBench, type Reference } from './bench.ts';
+import { judgeDirs, reportDirsOf } from './judge/run.ts';
+import { agreementOf, precisionOf, spotcheckCsv } from './judge/spotcheck.ts';
+import { defaultCacheDir, parseChecks } from './judge/judge.ts';
+import { JUDGE_MODEL, judgeMode, type Effort } from './judge/backend.ts';
 import { applySamePagesFrom, batchName, parseBatchFile, preflight, renderBatch, resolveEntries, runBatch, type EntrySettings } from './batch.ts';
 
 const USAGE = `daredevil — accessibility audit (axe-core + Playwright)
@@ -37,6 +41,19 @@ Usage:
   daredevil diff <before.json> <after.json>
   daredevil render <reportDir>        Rebuild report.md / report.html / fix-prompt.md, including the
                                       agent's summary.md, assisted.json and handoff.md if present
+  daredevil judge <reportDir | batchDir> [options]
+                                      Judged review (calibration, not scored yet): collect evidence
+                                      of each page, ask Claude Opus 5.5 (headless Claude Code) for a
+                                      verdict on every link text, alt text and page title; writes
+                                      judge.json / judge.md in each report folder
+  daredevil judge spotcheck <reportDir | batchDir> [--n 50]
+                                      Sample of fail verdicts per check, as a CSV for a human to
+                                      confirm (precision gate)
+  daredevil judge agreement <judge.json> <judge.json> [...]
+                                      Share of items with the same verdict in every run (runs made
+                                      with --no-cache)
+  daredevil judge precision <spotcheck.csv>
+                                      Precision per check from the filled sheet
   daredevil bench import <file.xlsx> [--name <n>] [--out <reference.json>]
                                       Manual-audit workbook -> bench reference (default bench/<n>.json)
   daredevil bench list <reference.json>
@@ -92,6 +109,18 @@ Batch:
   batch goes on. Every entry is checked (URLs, --exclude, sessions) before anything is crawled.
   With logged-in entries, the screenshot question is asked once for the whole batch.
 
+Judge options:
+  --checks <list>        link-text,alt-text,page-title (default: all)
+  --effort <level>       low | medium | high | xhigh | max (default medium)
+  --max-usd <n>          Stop calling the model once this estimated spend is reached (default 5)
+  --parallel <n>         Calls at once (default 2)
+  --no-cache             Ignore and do not store cached verdicts (agreement measurements)
+  --no-screenshots       Judge images from text only (no image crops)
+  --dry-run              Collect the evidence and count items; no model call
+  Uses your Claude Code login, or ANTHROPIC_API_KEY when set (then fully isolated, API billing).
+  Page text, alt texts and image crops of the audited pages are sent to Anthropic. Logged-in
+  reports are refused.
+
 Login options:
   --out <file>           Session file (default .auth/<host>.json, git-ignored, mode 0600)
   --logged-in-check <s>  Save as soon as this selector is visible
@@ -142,6 +171,7 @@ async function main() {
   if (cmd === 'render') return render(rest);
   if (cmd === 'render-batch') return renderBatchCmd(rest);
   if (cmd === 'bench') return bench(rest);
+  if (cmd === 'judge') return judge(rest);
   process.stdout.write(USAGE);
   process.exit(cmd ? 1 : 0);
 }
@@ -344,6 +374,53 @@ async function readStdin(): Promise<string> {
 async function renderBatchCmd(argv: string[]) {
   if (!argv[0]) throw new Error('usage: daredevil render-batch <batchDir containing batch.json>');
   console.log(await renderBatch(argv[0]));
+}
+
+async function judge(argv: string[]) {
+  if (argv[0] === 'spotcheck') {
+    const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { n: { type: 'string' }, out: { type: 'string' } } });
+    if (!positionals[0]) throw new Error('usage: daredevil judge spotcheck <reportDir | batchDir> [--n 50] [--out <file.csv>]');
+    const { csv, rows } = await spotcheckCsv(await reportDirsOf(positionals[0]), values.n ? Number(values.n) : 50);
+    const out = values.out ?? join(positionals[0], 'judge-spotcheck.csv');
+    await writeFile(out, csv);
+    return void console.error(`${out}: ${rows} fails to review (fill the "agree" column with y, n or ?), then: daredevil judge precision ${out}`);
+  }
+  if (argv[0] === 'agreement') {
+    if (argv.length < 3) throw new Error('usage: daredevil judge agreement <judge.json> <judge.json> [...] (runs made with --no-cache)');
+    const runs = await Promise.all(argv.slice(1).map(async (f) => JSON.parse(await readFile(f, 'utf8'))));
+    return void console.log(JSON.stringify(agreementOf(runs), null, 2));
+  }
+  if (argv[0] === 'precision') {
+    if (!argv[1]) throw new Error('usage: daredevil judge precision <spotcheck.csv>');
+    return void console.log(JSON.stringify(precisionOf(await readFile(argv[1], 'utf8')), null, 2));
+  }
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      checks: { type: 'string' }, effort: { type: 'string' }, 'max-usd': { type: 'string' }, parallel: { type: 'string' },
+      'no-cache': { type: 'boolean' }, 'no-screenshots': { type: 'boolean' }, 'dry-run': { type: 'boolean' }, out: { type: 'string' },
+    },
+  });
+  if (!positionals[0]) throw new Error('usage: daredevil judge <reportDir | batchDir> [options]');
+  const effort = (values.effort ?? 'medium') as Effort;
+  if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error(`--effort: expected low, medium, high, xhigh or max, got: ${effort}`);
+  const maxUsd = values['max-usd'] === undefined ? 5 : Number(values['max-usd']);
+  const parallel = values.parallel === undefined ? 2 : Number(values.parallel);
+  if (!(maxUsd > 0)) throw new Error(`--max-usd: expected a positive amount, got: ${values['max-usd']}`);
+  if (!Number.isInteger(parallel) || parallel < 1) throw new Error(`--parallel: expected a whole number of 1 or more, got: ${values.parallel}`);
+  const dirs = await reportDirsOf(positionals[0]);
+  console.error(`judge: ${dirs.length} report(s), ${JUDGE_MODEL} effort ${effort}, ${judgeMode() === 'api-key' ? 'API key (--bare)' : 'Claude Code login'}, budget $${maxUsd}${values['dry-run'] ? ', dry run' : ''}`);
+  const results = await judgeDirs(
+    dirs,
+    {
+      checks: parseChecks(values.checks), effort, maxUsd, parallel, cacheDir: defaultCacheDir(values.out ?? 'reports'),
+      noCache: values['no-cache'], dryRun: !!values['dry-run'], screenshots: !values['no-screenshots'],
+    },
+    (m) => console.error(m),
+  );
+  const total = results.reduce((a, r) => ({ items: a.items + r.items, cost: a.cost + (r.judge?.stats.costUsd ?? 0), fail: a.fail + (r.judge?.stats.fail ?? 0) }), { items: 0, cost: 0, fail: 0 });
+  console.log(JSON.stringify({ reports: results.length, errors: results.filter((r) => r.error).length, items: total.items, fail: total.fail, costUsd: Math.round(total.cost * 1000) / 1000 }, null, 2));
 }
 
 async function bench(argv: string[]) {

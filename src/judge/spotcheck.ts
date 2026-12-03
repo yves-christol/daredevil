@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JudgeItem, PageEvidence } from './evidence.ts';
 import type { ItemVerdict, JudgeReport } from './judge.ts';
+import { countedFail } from './score.ts';
 
 /**
  * Precision gate (docs/judged-review-plan.md, section 4): a sample of "fail" verdicts per check
@@ -36,7 +37,8 @@ export async function spotcheckCsv(reportDirs: string[], perCheck: number): Prom
     const j: JudgeReport = JSON.parse(await readFile(jf, 'utf8'));
     const ev: PageEvidence[] = existsSync(join(dir, 'judge', 'evidence.json')) ? JSON.parse(await readFile(join(dir, 'judge', 'evidence.json'), 'utf8')) : [];
     const items = new Map(ev.flatMap((p) => p.items.map((i) => [`${p.path}|${i.id}`, i] as const)));
-    for (const p of j.pages) for (const v of p.items) if (v.verdict === 'fail' && !v.unjudged) fails.push({ v, url: p.url, item: items.get(`${p.path}|${v.id}`), dir });
+    // Precision is measured on what counts in the judged score: high-confidence fails.
+    for (const p of j.pages) for (const v of p.items) if (countedFail(v)) fails.push({ v, url: p.url, item: items.get(`${p.path}|${v.id}`), dir });
   }
   const order = (s: string) => createHash('sha256').update(s).digest('hex');
   const rows: string[] = [SPOTCHECK_COLUMNS.join(';')];
@@ -129,28 +131,35 @@ export function precisionOf(csv: string): Precision[] {
 /**
  * Agreement gate: the same items judged in several runs with the cache off (`--no-cache`), one
  * judge.json per run. Per check: share of the items judged in every run that got the same verdict
- * (pass / fail / unsure) each time. Qualifies at 0.9 and above.
+ * (pass / fail / unsure) each time, and (`countedAgreement`, the gate, >= 0.9) the share whose
+ * "counted fail or not" outcome is the same every time.
  */
-export function agreementOf(runs: JudgeReport[]): { check: string; items: number; agreed: number; agreement?: number }[] {
-  const verdicts = new Map<string, { check: string; v: string[] }>();
+export function agreementOf(runs: JudgeReport[]): { check: string; items: number; agreed: number; agreement?: number; countedAgreed: number; countedAgreement?: number }[] {
+  const verdicts = new Map<string, { check: string; v: string[]; c: boolean[] }>();
   for (const [ri, r] of runs.entries()) {
     for (const p of r.pages) {
       for (const v of p.items) {
         if (v.unjudged) continue;
         const k = `${p.path}|${v.id}`;
-        if (!verdicts.has(k)) verdicts.set(k, { check: v.check, v: [] });
+        if (!verdicts.has(k)) verdicts.set(k, { check: v.check, v: [], c: [] });
         verdicts.get(k)!.v[ri] = v.verdict;
+        verdicts.get(k)!.c[ri] = countedFail(v);
       }
     }
   }
-  const by = new Map<string, { check: string; items: number; agreed: number; agreement?: number }>();
-  for (const { check, v } of verdicts.values()) {
+  const by = new Map<string, { check: string; items: number; agreed: number; agreement?: number; countedAgreed: number; countedAgreement?: number }>();
+  for (const { check, v, c } of verdicts.values()) {
     if (v.filter(Boolean).length !== runs.length) continue;
-    if (!by.has(check)) by.set(check, { check, items: 0, agreed: 0 });
+    if (!by.has(check)) by.set(check, { check, items: 0, agreed: 0, countedAgreed: 0 });
     const s = by.get(check)!;
     s.items++;
     if (v.every((x) => x === v[0])) s.agreed++;
+    if (c.every((x) => x === c[0])) s.countedAgreed++;
   }
-  for (const s of by.values()) s.agreement = s.items ? Math.round((100 * s.agreed) / s.items) / 100 : undefined;
+  for (const s of by.values()) {
+    s.agreement = s.items ? Math.round((100 * s.agreed) / s.items) / 100 : undefined;
+    // The gate: does the item count as a fail in the judged score, in every run?
+    s.countedAgreement = s.items ? Math.round((100 * s.countedAgreed) / s.items) / 100 : undefined;
+  }
   return [...by.values()].sort((a, b) => a.check.localeCompare(b.check));
 }

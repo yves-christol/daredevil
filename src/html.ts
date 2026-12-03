@@ -9,7 +9,7 @@ import { explanationFor } from './explain.ts';
 import { scopesLabel } from './crawl.ts';
 import { keyboardChecks, lowReach } from './keyboard.ts';
 import type { JudgeReport } from './judge/judge.ts';
-import { MIN_ITEMS, type JudgedScore, type Qualification } from './judge/score.ts';
+import { MIN_ITEMS, countedFail, type JudgedScore, type Qualification } from './judge/score.ts';
 
 export interface HtmlExtras {
   diff?: ReportDiff;
@@ -188,9 +188,10 @@ function judgedSection(x: NonNullable<HtmlExtras['judge']>): string {
   const { report: j, score, qualification } = x;
   const order: Record<string, number> = { critical: 0, serious: 1, moderate: 2, minor: 3 };
   const conf: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  // Counted fails (high confidence) first, then the ones to confirm (medium); low-confidence ones stay in judge.md.
   const fails = j.pages
-    .flatMap((p) => p.items.filter((v) => v.verdict === 'fail' && !v.unjudged))
-    .sort((a, b) => (order[a.impact] ?? 2) - (order[b.impact] ?? 2) || (conf[a.confidence] ?? 1) - (conf[b.confidence] ?? 1) || a.page.localeCompare(b.page));
+    .flatMap((p) => p.items.filter((v) => v.verdict === 'fail' && !v.unjudged && v.confidence !== 'low'))
+    .sort((a, b) => (conf[a.confidence] ?? 1) - (conf[b.confidence] ?? 1) || (order[a.impact] ?? 2) - (order[b.impact] ?? 2) || a.page.localeCompare(b.page));
   const counted: string[] = score.qualified.checks;
   const status = counted.length
     ? `Counted in the judged score and the index: ${counted.map((c) => esc(CHECK_LABEL[c] ?? c)).join(', ')}. The other checks are shown but not counted until they pass calibration.`
@@ -202,28 +203,29 @@ function judgedSection(x: NonNullable<HtmlExtras['judge']>): string {
     const byCheck = score.provisional.pages.map((p) => (p.byCheck as Record<string, { pass: number; fail: number } | undefined>)[check]).filter((c): c is { pass: number; fail: number } => !!c);
     const pass = byCheck.reduce((a, c) => a + c.pass, 0);
     const fail = byCheck.reduce((a, c) => a + c.fail, 0);
+    const toConfirm = judged.filter((v) => v.verdict === 'fail' && v.confidence === 'medium').length;
     return `<tr><th scope="row">${esc(CHECK_LABEL[check] ?? check)} <span class="muted small">rubric v${version}</span></th>
     <td class="num">${judged.length}${items.length > judged.length ? `<br><span class="muted small">${items.length - judged.length} not judged</span>` : ''}</td>
-    <td class="num">${fail}</td><td class="num">${judged.filter((v) => v.verdict === 'unsure').length}</td>
+    <td class="num">${fail}</td><td class="num">${toConfirm}</td><td class="num">${judged.filter((v) => v.verdict === 'unsure').length}</td>
     <td class="num">${pass + fail ? Math.round((100 * pass) / (pass + fail)) + ' %' : '–'}</td>
     <td>${counted.includes(check) ? '<span class="ok-icon" aria-hidden="true">✓</span> Counted' : `<span class="muted">Not yet${q ? ` · agreement ${q.agreement ?? '–'}, precision ${q.precision ?? 'not measured'}` : ''}</span>`}</td></tr>`;
   });
   const cards = fails.slice(0, MAX_JUDGED_CARDS).map(
     (v) => `<li class="card finding">
-    <div class="finding-head">${impactBadge(v.impact)} <span class="badge conf-${esc(v.confidence)}"><span class="icon" aria-hidden="true">${CONF_ICON[v.confidence] ?? '~'}</span>${esc(v.confidence)} confidence</span> <span class="muted">${esc(CHECK_LABEL[v.check] ?? v.check)} · ${esc(v.problem)}</span></div>
+    <div class="finding-head">${impactBadge(v.impact)} <span class="badge conf-${esc(v.confidence)}"><span class="icon" aria-hidden="true">${CONF_ICON[v.confidence] ?? '~'}</span>${countedFail(v) ? 'high confidence' : 'to confirm, not counted'}</span> <span class="muted">${esc(CHECK_LABEL[v.check] ?? v.check)} · ${esc(v.problem)}</span></div>
     <p class="where"><code>${esc(v.page)}</code> <code class="sel">${esc(v.selector)}</code></p>
     <p><strong>Why.</strong> ${esc(v.rationale)}</p>
     ${v.fix ? `<p><strong>Fix.</strong> ${esc(v.fix)}</p>` : ''}
   </li>`,
   );
   return `<section id="judged" aria-labelledby="judged-h">
-  <h2 id="judged-h">Judged review <span class="count">${fails.length}</span></h2>
+  <h2 id="judged-h">Judged review <span class="count">${fails.filter(countedFail).length}</span></h2>
   <p class="lede">Verdicts by ${esc(j.model)} on every link text, image alt text and page title, judged against versioned rubrics the way a human auditor would (effort ${esc(j.effort)}${j.screenshots ? ', images seen as crops' : ', images judged from text only'}). ${status}</p>
   <div class="table-wrap" tabindex="0" role="region" aria-label="Judged checks, scrollable"><table>
-    <thead><tr><th scope="col">Check</th><th scope="col" class="num">Judged</th><th scope="col" class="num">Fails</th><th scope="col" class="num">Unsure</th><th scope="col" class="num">Pass rate</th><th scope="col">In the score</th></tr></thead>
+    <thead><tr><th scope="col">Check</th><th scope="col" class="num">Judged</th><th scope="col" class="num">Fails</th><th scope="col" class="num">To confirm</th><th scope="col" class="num">Unsure</th><th scope="col" class="num">Pass rate</th><th scope="col">In the score</th></tr></thead>
     <tbody>${rows.join('')}</tbody>
   </table></div>
-  <p class="muted small">Low-confidence fails and unsure verdicts are never counted (they stay in <code>judge.md</code>). A page needs at least ${MIN_ITEMS} counted verdicts to get a judged score.</p>
+  <p class="muted small">Only high-confidence fails count: they come out the same in repeated runs, medium-confidence ones do not (they are listed as “to confirm”). Low-confidence fails and unsure verdicts stay in <code>judge.md</code>. A page needs at least ${MIN_ITEMS} counted verdicts to get a judged score.</p>
   ${cards.length ? `<ul class="cards">${cards.join('')}</ul>` : '<p>No fail verdict.</p>'}
   ${fails.length > MAX_JUDGED_CARDS ? `<p class="muted">${fails.length - MAX_JUDGED_CARDS} more in <code>judge.md</code>.</p>` : ''}
 </section>`;

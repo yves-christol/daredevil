@@ -407,7 +407,7 @@ const CATEGORY_FAMILIES: Record<string, string[]> = {
 
 const addAll = (set: Set<string>, codes: string[] | undefined) => codes?.forEach((c) => set.add(c));
 
-/** Judge verdicts (judge.json) as families: a fail at high or medium confidence. */
+/** Judge verdicts (judge.json) as families: a fail that counts in the judged score (high confidence). */
 export interface JudgeFail {
   check: string;
   problem: string;
@@ -416,7 +416,7 @@ export interface JudgeFail {
 export function judgeFamilies(fails: JudgeFail[]): string[] {
   const out: string[] = [];
   for (const f of fails) {
-    if (f.confidence === 'low') continue;
+    if (f.confidence !== 'high') continue;
     if (f.check === 'link-text') out.push('F17');
     else if (f.check === 'page-title') out.push('F11');
     else if (f.check === 'alt-text') out.push(f.problem === 'decorative-with-alt' || f.problem === 'redundant' ? 'F14' : 'F15');

@@ -89,12 +89,13 @@ test('judge: a failed call is retried once, then its items are left unjudged; th
   }
 });
 
-test('bench: judge fails map to families, low confidence ignored', () => {
+test('bench: judge fails map to families, only counted (high-confidence) ones', () => {
   assert.deepEqual(
     judgeFamilies([
       { check: 'link-text', problem: 'unclear', confidence: 'high' },
-      { check: 'alt-text', problem: 'redundant', confidence: 'medium' },
+      { check: 'alt-text', problem: 'redundant', confidence: 'high' },
       { check: 'alt-text', problem: 'missing-information', confidence: 'high' },
+      { check: 'alt-text', problem: 'wrong', confidence: 'medium' },
       { check: 'page-title', problem: 'generic', confidence: 'low' },
     ]),
     ['F17', 'F14', 'F15'],
@@ -114,9 +115,9 @@ test('spotcheck: CSV cells with separators and quotes survive, precision ignores
 test('agreement: only items judged in every run count; unjudged ones are left out', async () => {
   const { agreementOf } = await import('../src/judge/spotcheck.ts');
   const run = (vs: [string, string][], unjudged: string[] = []) =>
-    ({ pages: [{ path: '/', items: vs.map(([id, verdict]) => ({ id, check: 'link-text', verdict, ...(unjudged.includes(id) ? { unjudged: 'x' } : {}) })) }] }) as never;
+    ({ pages: [{ path: '/', items: vs.map(([id, verdict]) => ({ id, check: 'link-text', verdict, confidence: 'high', ...(unjudged.includes(id) ? { unjudged: 'x' } : {}) })) }] }) as never;
   const r = agreementOf([run([['a', 'pass'], ['b', 'fail'], ['c', 'fail']]), run([['a', 'pass'], ['b', 'pass'], ['c', 'fail']], ['c'])]);
-  assert.deepEqual(r, [{ check: 'link-text', items: 2, agreed: 1, agreement: 0.5 }]);
+  assert.deepEqual(r, [{ check: 'link-text', items: 2, agreed: 1, agreement: 0.5, countedAgreed: 1, countedAgreement: 0.5 }]);
 });
 
 test('judged score: pass rate per check with impact-weighted fails, provisional until a check qualifies', async () => {
@@ -125,7 +126,7 @@ test('judged score: pass rate per check with impact-weighted fails, provisional 
   const items = [
     ...Array.from({ length: 8 }, (_, i) => v(`l${i}`, 'link-text', 'pass')),
     v('l8', 'link-text', 'fail'), v('l9', 'link-text', 'fail', { impact: 'moderate' }),
-    v('l10', 'link-text', 'fail', { confidence: 'low' }), v('l11', 'link-text', 'unsure'), v('l12', 'link-text', 'pass', { unjudged: 'x' }),
+    v('l10', 'link-text', 'fail', { confidence: 'low' }), v('l10b', 'link-text', 'fail', { confidence: 'medium' }), v('l11', 'link-text', 'unsure'), v('l12', 'link-text', 'pass', { unjudged: 'x' }),
     v('t', 'page-title', 'fail'),
   ];
   const j = { reportGeneratedAt: 'g', model: 'm', effort: 'medium', screenshots: true, rubrics: { 'link-text': 1, 'page-title': 1 }, pages: [{ path: '/', url: 'u', items }] } as never;
@@ -145,7 +146,24 @@ test('judged score: pass rate per check with impact-weighted fails, provisional 
   const few = { ...(j as object), pages: [{ path: '/', url: 'u', items: items.slice(0, MIN_ITEMS - 1) }] } as never;
   assert.equal(judgedScore(few, 50, q).qualified.score, undefined, 'too few counted items: no judged score');
 
-  assert.deepEqual(judgedFindings(j).map((f) => [f.wcag?.[0], f.category]), [['2.4.4', 'wording'], ['2.4.4', 'wording'], ['2.4.2', 'wording']]);
+  assert.deepEqual(judgedFindings(j).map((f) => [f.wcag?.[0], f.category]), [['2.4.4', 'wording'], ['2.4.4', 'wording'], ['2.4.4', 'wording'], ['2.4.2', 'wording']], 'medium fails go to the fix prompt too, marked to confirm');
   assert.equal(judgeFor({ generatedAt: 'other' } as never, j), undefined, 'a judge.json of another run is ignored');
   assert.deepEqual(judgeDiffWarnings(j, { ...(j as object), effort: 'high', rubrics: { 'link-text': 2 } } as never).length, 3);
+});
+
+test('evidence facts: same name with other targets, share links, alt repeating nearby text', async () => {
+  const { linkFacts, altRepeatsText, targetKey } = await import('../src/judge/evidence.ts');
+  const f = linkFacts([
+    { name: 'Football', href: 'https://s.fr/football/?utm=1' },
+    { name: 'football ', href: 'https://s.fr/football' },
+    { name: 'Football', href: 'https://s.fr/videos/football/' },
+    { name: 'Facebook', href: 'https://www.facebook.com/sharer/sharer.php?u=x' },
+    { name: 'Facebook', href: 'https://www.facebook.com/orange' },
+  ]);
+  assert.deepEqual(f.map((x) => x.sameNameOtherTargets), [1, 1, 1, 1, 1]);
+  assert.deepEqual(f.map((x) => x.shareLink), [false, false, false, true, false]);
+  assert.equal(targetKey('https://a.fr/x/?q=1#top'), 'https://a.fr/x');
+  assert.equal(altRepeatsText('PSG : Neymar évoque des tensions', 'Football PSG : Neymar  évoque des tensions avec Mbappé'), true);
+  assert.equal(altRepeatsText('', 'anything'), false);
+  assert.equal(altRepeatsText('Logo', 'Nouvelle Livebox'), false);
 });

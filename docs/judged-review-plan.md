@@ -183,6 +183,27 @@ stable over 2 runs, in the judged score (J1).
 - To qualify a check: fill the spot check, run `judge precision`, then set `qualified: true` (with
   `precision` and `agreement`) for that check and rubric version in `judge-qualification.json`.
 
+## 5d. Towards a counting judged score (2026-12-02)
+
+- **Rubric v2** (link-text, alt-text): facts computed by code go into the evidence
+  (`sameNameOtherTargets`, `shareLink`, `altRepeatsNearbyText`) with fixed rules in the rubric.
+  Recall unchanged (39 %); verdict agreement did not improve (link 0.96 -> 0.91, alt 0.84 -> 0.81).
+- **What is unstable is the medium-confidence fails.** Agreement on the counted outcome:
+
+| Counting | link-text | alt-text | Bench recall (total) |
+|---|--:|--:|--:|
+| fails at high or medium confidence | 0.91 | 0.73 | 39 % |
+| **fails at high confidence only** | **0.99** | **0.98** | 35 % |
+
+- Decision: only high-confidence fails count (judged scoring 1.1.0). Medium ones are shown as "to
+  confirm, not counted" in the report and still go into the fix prompt. The bench "+ judge" level
+  and the spot check use the counted fails; the agreement gate is measured on the counted outcome
+  (`judge agreement` reports `countedAgreement`).
+- **Status:** link-text and alt-text (v2) pass the agreement gate; page-title has too few items per
+  run to qualify. Precision pending: `judge-spotcheck-v2.csv` in the bench batch folder (50
+  link-text and 26 alt-text counted fails). Once a check reaches 0.8, set it `qualified: true` in
+  `assets/judge-qualification.json`, and the index appears.
+
 ## 6. Cost
 
 Measured in J0 (News - Sports, 116 items: 100 links, 15 images, 1 title, effort `medium`): about

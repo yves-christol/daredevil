@@ -7,7 +7,9 @@ import type { ItemVerdict, JudgeReport } from './judge.ts';
 /**
  * Judged score (docs/judged-review-plan.md, phase J1), computed only by code from recorded verdicts.
  *
- *   counted item  a verdict on a check, not unjudged; "unsure" and low-confidence fails are left out
+ *   counted item  a pass, or a fail at high confidence; unsure, unjudged and medium- or
+ *                 low-confidence fails are left out (measured on the bench: high-confidence fails
+ *                 agree over repeated runs at 0.98-0.99, medium ones at 0.73-0.91)
  *   check score   100 x passes / (passes + sum of fail weights), fail weight = impact weight / 5
  *                 (serious 1, critical 2, moderate 0.4, minor 0.2): one serious fail costs as much
  *                 as one pass earns, so the score reads close to "share of what works"
@@ -24,7 +26,10 @@ import type { ItemVerdict, JudgeReport } from './judge.ts';
  * until checks qualify.
  */
 
-export const JUDGED_SCORING_VERSION = '1.0.0';
+export const JUDGED_SCORING_VERSION = '1.1.0';
+
+/** A fail counts only at this confidence (and is a "to confirm" finding otherwise). */
+export const countedFail = (v: { verdict: string; confidence: string; unjudged?: string }) => !v.unjudged && v.verdict === 'fail' && v.confidence === 'high';
 export const MIN_ITEMS = 5;
 export const INDEX_WEIGHTS = { automated: 0.6, judged: 0.4 };
 
@@ -75,7 +80,7 @@ export interface JudgedScore {
 }
 
 const failWeight = (i: Impact) => IMPACT_WEIGHT[i] / IMPACT_WEIGHT.serious;
-const counts = (v: ItemVerdict) => !v.unjudged && (v.verdict === 'pass' || (v.verdict === 'fail' && v.confidence !== 'low'));
+const counts = (v: ItemVerdict) => (!v.unjudged && v.verdict === 'pass') || countedFail(v);
 
 function pageScore(path: string, items: ItemVerdict[], checks: JudgeCheck[]): JudgedPageScore {
   const byCheck: JudgedPageScore['byCheck'] = {};
@@ -134,7 +139,7 @@ export function judgeFor(report: Report, j: JudgeReport | undefined): JudgeRepor
 const CHECK_WCAG: Record<string, string> = { 'link-text': '2.4.4', 'alt-text': '1.1.1', 'page-title': '2.4.2' };
 const CHECK_CATEGORY: Record<string, string> = { 'link-text': 'wording', 'alt-text': 'alt-quality', 'page-title': 'wording' };
 
-/** Judged fails (high or medium confidence) as findings for the fix prompt, which buckets them by category. */
+/** Judged fails (high or medium confidence) as findings for the fix prompt, which buckets them by category; medium ones are marked "to confirm". */
 export function judgedFindings(j: JudgeReport): AssistedFinding[] {
   const out: AssistedFinding[] = [];
   for (const p of j.pages) {
@@ -148,7 +153,7 @@ export function judgedFindings(j: JudgeReport): AssistedFinding[] {
         confidence: v.confidence,
         page: p.path,
         selector: v.selector,
-        evidence: `Judged review (${v.check}, ${v.problem}): ${v.rationale}`,
+        evidence: `Judged review (${v.check}, ${v.problem}${v.confidence === 'high' ? '' : ', to confirm'}): ${v.rationale}`,
         recommendation: v.fix,
       });
     }

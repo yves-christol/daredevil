@@ -35,7 +35,7 @@ export interface JudgeItem {
   /** Page path, as in report.json. */
   page: string;
   selector: string;
-  evidence: Record<string, string | string[] | boolean | null>;
+  evidence: Record<string, string | string[] | boolean | number | null>;
   /** Image crop, relative to the evidence folder (alt-text only, when screenshots are allowed). */
   image?: string;
 }
@@ -181,18 +181,57 @@ async function collect(page: Page): Promise<{ links: RawLink[]; images: RawImage
   );
 }
 
+const norm = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim();
+/** A link target without tracking query, fragment or trailing slash: what "the same target" means. */
+export function targetKey(href: string): string {
+  try {
+    const u = new URL(href);
+    return (u.origin + u.pathname).replace(/\/$/, '');
+  } catch {
+    return href;
+  }
+}
+/** Share endpoints of social networks (a link that shares the page, not one that opens the network). */
+export const SHARE_URL = /facebook\.com\/(sharer|share\.php|dialog\/share)|(twitter|x)\.com\/(intent|share)|linkedin\.com\/(sharing|shareArticle)|pinterest\.[a-z.]+\/pin\/create|api\.whatsapp\.com\/send|^whatsapp:|reddit\.com\/submit|^mailto:\?/i;
+
+/**
+ * Facts computed by code (rubric v2), so the judge does not have to infer them from a partial view:
+ * how many other links on the page share this link's name with another target, whether a link is a
+ * share link, and whether an image's alt repeats the text next to it.
+ */
+export function linkFacts(links: { name: string; href: string }[]): { sameNameOtherTargets: number; shareLink: boolean }[] {
+  const byName = new Map<string, Set<string>>();
+  for (const l of links) {
+    const k = norm(l.name);
+    if (!k) continue;
+    if (!byName.has(k)) byName.set(k, new Set());
+    byName.get(k)!.add(targetKey(l.href));
+  }
+  return links.map((l) => {
+    const targets = byName.get(norm(l.name));
+    return { sameNameOtherTargets: targets ? targets.size - 1 : 0, shareLink: SHARE_URL.test(l.href) };
+  });
+}
+
+export function altRepeatsText(alt: string | null, ...texts: string[]): boolean {
+  const a = norm(alt ?? '');
+  return a.length >= 3 && texts.some((t) => norm(t).includes(a));
+}
+
 /** Evidence of one loaded page. `crops`: folder for image crops (only when screenshots are allowed). */
 export async function pageEvidence(page: Page, path: string, otherTitles: string[], crops?: { dir: string; prefix: string }): Promise<JudgeItem[]> {
   const raw = await collect(page);
   const items: JudgeItem[] = [];
-  for (const l of raw.links) {
-    const evidence = { name: l.name, visibleText: l.visibleText, title: l.title, href: l.href, context: l.context, contextKind: l.contextKind, heading: l.heading };
+  const facts = linkFacts(raw.links);
+  for (const [i, l] of raw.links.entries()) {
+    const evidence = { name: l.name, visibleText: l.visibleText, title: l.title, href: l.href, context: l.context, contextKind: l.contextKind, heading: l.heading, ...facts[i] };
     items.push({ id: itemId('link-text', evidence), check: 'link-text', page: path, selector: l.selector, evidence });
   }
   for (const im of raw.images) {
     const evidence = {
       alt: im.alt, role: im.role, ariaHidden: im.ariaHidden, file: im.file, link: im.link, linkText: im.linkText,
       nearbyText: im.nearbyText, caption: im.caption, size: `${im.width}x${im.height}`,
+      altRepeatsNearbyText: altRepeatsText(im.alt, im.nearbyText, im.linkText, im.caption),
     };
     const item: JudgeItem = { id: itemId('alt-text', evidence), check: 'alt-text', page: path, selector: im.selector, evidence };
     if (crops) {

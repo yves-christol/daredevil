@@ -105,6 +105,9 @@ test('bench: judge fails map to families, only counted (high-confidence) ones', 
 test('spotcheck: CSV cells with separators and quotes survive, precision ignores open and unsure rows', async () => {
   const { parseCsv, precisionOf } = await import('../src/judge/spotcheck.ts');
   assert.deepEqual(parseCsv('a;b\n"x;y";"say ""hi"""\n'), [['a', 'b'], ['x;y', 'say "hi"']]);
+  // In a semicolon sheet an unquoted comma is text (rationales have commas); a comma sheet still parses.
+  assert.deepEqual(parseCsv('a;b\nwrong, too;y\n'), [['a', 'b'], ['wrong, too', 'y']]);
+  assert.deepEqual(parseCsv('a,b\nx,y\n'), [['a', 'b'], ['x', 'y']]);
   const sheet = 'n;check;agree\n1;link-text;y\n2;link-text;n\n3;link-text;oui\n4;link-text;?\n5;alt-text;\n';
   assert.deepEqual(precisionOf(sheet), [
     { check: 'link-text', agreed: 2, disagreed: 1, unsure: 1, open: 0, precision: 0.67 },

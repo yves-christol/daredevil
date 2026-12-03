@@ -199,10 +199,14 @@ stable over 2 runs, in the judged score (J1).
   confirm, not counted" in the report and still go into the fix prompt. The bench "+ judge" level
   and the spot check use the counted fails; the agreement gate is measured on the counted outcome
   (`judge agreement` reports `countedAgreement`).
-- **Status:** link-text and alt-text (v2) pass the agreement gate; page-title has too few items per
-  run to qualify. Precision pending: `judge-spotcheck-v2.csv` in the bench batch folder (50
-  link-text and 26 alt-text counted fails). Once a check reaches 0.8, set it `qualified: true` in
-  `assets/judge-qualification.json`, and the index appears.
+- **Status (2026-12-03): link-text and alt-text (v2) are qualified.** Agreement on the counted
+  outcome 0.99 / 0.98; precision 1.0 on the human spot check (`judge-spotcheck-v2.csv`, 50
+  link-text and 26 alt-text counted fails, all confirmed). They now count in the judged score and
+  the index (0.6 automated + 0.4 judged). page-title stays provisional (too few items per run).
+- On the Orange bench, the index ranges from 34 to 66; pages with fewer than 5 counted items have no
+  judged score and so no index. Many pages score 100 judged: they have no high-confidence fail.
+- A spot-check CSV bug was fixed on the way: `parseCsv` split on commas as well as semicolons, so a
+  rationale with a comma shifted the `agree` column; the separator now comes from the header line.
 
 ## 6. Cost
 

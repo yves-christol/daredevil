@@ -68,8 +68,9 @@ export async function spotcheckCsv(reportDirs: string[], perCheck: number): Prom
   return { csv: rows.join('\n') + '\n', rows: n };
 }
 
-/** Parse the CSV written by spotcheckCsv (quoted cells, semicolons). */
+/** Parse the CSV written by spotcheckCsv (quoted cells); the separator is `;` when the header line has one (as written, and as Excel saves it in French locales), `,` otherwise. */
 export function parseCsv(text: string): string[][] {
+  const sep = (text.split(/\r?\n/, 1)[0] ?? '').includes(';') ? ';' : ',';
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -83,7 +84,7 @@ export function parseCsv(text: string): string[][] {
       } else if (c === '"') quoted = false;
       else cell += c;
     } else if (c === '"') quoted = true;
-    else if (c === ';' || c === ',') {
+    else if (c === sep) {
       row.push(cell);
       cell = '';
     } else if (c === '\n' || c === '\r') {

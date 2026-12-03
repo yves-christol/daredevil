@@ -43,7 +43,7 @@ Usage:
   daredevil render <reportDir>        Rebuild report.md / report.html / fix-prompt.md, including the
                                       agent's summary.md, assisted.json and handoff.md if present
   daredevil judge <reportDir | batchDir> [options]
-                                      Judged review (calibration, not scored yet): collect evidence
+                                      Judged review (qualified checks count in the judged score): collect evidence
                                       of each page, ask Claude Opus 5.5 (headless Claude Code) for a
                                       verdict on every link text, alt text and page title; writes
                                       judge.json / judge.md in each report folder

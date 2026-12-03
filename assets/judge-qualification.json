@@ -3,9 +3,9 @@
   "checks": [
     {
       "check": "link-text",
-      "qualified": false,
+      "qualified": true,
       "rubricVersion": 2,
-      "note": "2026-12-02 bench, rubric v2: counted-fail agreement 0.99 (verdict agreement 0.91); precision pending (judge-spotcheck-v2.csv)",
+      "note": "2026-12-02 bench, rubric v2: counted-fail agreement 0.99 (verdict agreement 0.91); precision 1.0 on a human spot check of 50 counted fails (2026-12-03, judge-spotcheck-v2.csv). Qualified.",
       "history": [
         {
           "rubricVersion": 1,
@@ -13,13 +13,14 @@
           "note": "2026-12-02 bench: agreement passes; precision pending (judge-spotcheck.csv)"
         }
       ],
-      "agreement": 0.99
+      "agreement": 0.99,
+      "precision": 1
     },
     {
       "check": "alt-text",
-      "qualified": false,
+      "qualified": true,
       "rubricVersion": 2,
-      "note": "2026-12-02 bench, rubric v2: counted-fail agreement 0.98 (verdict agreement 0.81); precision pending (judge-spotcheck-v2.csv)",
+      "note": "2026-12-02 bench, rubric v2: counted-fail agreement 0.98 (verdict agreement 0.81); precision 1.0 on a human spot check of 26 counted fails (2026-12-03, judge-spotcheck-v2.csv). Qualified.",
       "history": [
         {
           "rubricVersion": 1,
@@ -27,7 +28,8 @@
           "note": "2026-12-02 bench: agreement below 0.9; precision pending"
         }
       ],
-      "agreement": 0.98
+      "agreement": 0.98,
+      "precision": 1
     },
     {
       "check": "page-title",

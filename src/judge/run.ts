@@ -11,7 +11,7 @@ import { judgeEvidence, judgeMarkdown, type Budget, type JudgeOptions, type Judg
  * `daredevil judge <reportDir | batchDir>`: collect the judge evidence of each report's pages
  * (own browser pass, the way the audit loads them), then judge it. Writes, per report folder:
  *   judge/evidence.json, judge/crops/*.png   the evidence (deterministic)
- *   judge.json, judge.md                     the verdicts (not scored yet: phase J0)
+ *   judge.json, judge.md                     the verdicts (scored by src/judge/score.ts)
  */
 
 export interface JudgeRunOptions extends Omit<JudgeOptions, 'log'> {
